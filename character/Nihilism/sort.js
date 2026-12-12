@@ -1,6 +1,6 @@
 import { lib, game, ui, get, ai, _status } from '../../../../noname.js';
 import {
-    远古遗神, 江山多殇, 异界来客, Vsinger, SlayTheSpire,
+    远古遗神, 江山多殇, 异界来客, Vsinger, SlayTheSpire, AI乱流,
 } from './character.js';
 
 export const characterSort = {
@@ -9,6 +9,7 @@ export const characterSort = {
     Nihilism_yjlk: Object.keys(异界来客),
     Nihilism_Vsinger: Object.keys(Vsinger),
     Nihilism_SlayTheSpire: Object.keys(SlayTheSpire),
+    Nihilism_AI: Object.keys(AI乱流),
 };
 
 function style(str) {
@@ -19,7 +20,8 @@ export const characterSortTranslate = {
     Nihilism_jsds: style(`江山多殇`),
     Nihilism_yjlk: style(`异界来客`),
     Nihilism_Vsinger: style(`Vsinger`),
-    Nihilism_SlayTheSpire: style(`Slay The Spire`),
+    Nihilism_SlayTheSpire: style(`杀戮尖塔`),
+    Nihilism_AI: style(`AI乱流`),
 };
 export const characterSortInfo = {
 };

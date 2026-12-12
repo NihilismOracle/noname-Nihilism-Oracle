@@ -1,6 +1,6 @@
 import { lib, game, get, _status } from '../../../../noname.js';
-import { installSkillProtection } from '../../extension/skillProtection.js';
-import { characterChoicePool, chooseCharacterConfirmed } from '../../extension/characterSelection.js';
+import { installSkillProtection } from '../../extension/rules/skillProtection.js';
+import { characterChoicePool, chooseCharacterConfirmed } from '../../extension/packs/characterSelection.js';
 
 export const ANJING = 'Nihilism_AAAAanjing';
 const ownSkills = new Set(['zshy_AJshenzun', 'zshy_AJshenzun_enter', 'zshy_AJxuwu', 'zshy_AJjinmie', 'zshy_AJhuanhun']);

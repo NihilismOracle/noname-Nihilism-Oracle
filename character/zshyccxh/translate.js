@@ -10,14 +10,6 @@ const 天极·皇室宗亲 = {
     zshy_kangkai: '慷忾',
     zshy_kangkai_info: '一名角色成为伤害牌的目标后，你可回复1点体力或摸一张牌，然后与该牌使用者拼点（目标不合法则取消之），若你赢，则目标角色回复1点体力或摸一张牌，然后令此牌对其无效。',
 
-    zshy_AAZZcaojinyuOL: `墟曹金玉`,
-    zshy_chunhui: '春晖',
-    zshy_chunhui_info: '一名角色的准备阶段或当你受到伤害后，令一名其他角色交给你一张牌。若此牌为黑色，本轮你与其下一次使用红色牌时，可为此牌增加或减少一个目标（至多减至1）。',
-    zshy_xiasheng: '夏晟',
-    zshy_xiasheng_info: '锁定技。①你使用黑色牌时回复1点体力或摸一张牌。②你使用红色牌时可多指定一个目标。',
-    zshy_qiumu: '秋暮',
-    zshy_qiumu_info: `锁定技。其他角色进入濒死状态时，你获得其所有黑色牌，并将${get.poptip('zshy_chunhui')}、${get.poptip('zshy_xiasheng')}或〖秋暮〗描述中的颜色限制去除。`,
-
     zshy_AAZZcaoxiancaohuaJMGX: `墟曹宪曹华`,
     zshy_huamu: `化木`,
     zshy_huamu_info: `当你使用或打出手牌结算后，你可将此牌对应的所有{位于处理区或装备区}的实体牌置于你的武将牌上。这些牌中的黑色牌称为「灵杉」，红色牌称为「玉树」。`,
@@ -80,6 +72,13 @@ const 天极·皇室宗亲 = {
     zshy_guiming: '归命',
     zshy_guiming_info: '主公技，锁定技。①结算〖残蚀〗时，其他吴势力角色视为已受伤。②其他吴势力角色受到伤害时，你回复1点体力或摸一张牌。',
 
+    zshy_AAZZliubianJMGX: '墟刘辩',
+    zshy_shiyuan: '诗怨',
+    zshy_shiyuan_info: '当你成为其他角色使用牌的目标后，若其体力值：1.大于你，你回复1点体力或摸三张牌；2.等于你，你回复1点体力或摸两张牌；3.小于你，你回复1点体力或摸一张牌。',
+    zshy_dushi: '毒逝',
+    zshy_dushi_info: '锁定技。①所有角色不能对你使用【桃】。②你死亡时，你选择一名其他角色获得〖毒逝〗。',
+    zshy_yuwei: '余威',
+    zshy_yuwei_info: `主公技，锁定技。你于其他群雄角色回合内发动${get.poptip(`zshy_shiyuan`)}时，你回复1点体力或摸一张牌。`,
 };
 const 四弼·辅国文曲 = {
     zshy_AAZZcaoxi: `墟曹羲`,
@@ -96,13 +95,13 @@ const 四弼·辅国文曲 = {
 
     zshy_AAZZxizhicaiJMGX: '墟戏志才',
     zshy_xianfu: '先辅',
-    zshy_xianfu_info: '锁定技。每轮游戏开始时/〖先辅〗角色死亡后，你选择一名其他角色，当其受到伤害/失去体力上限后，你受到等量的伤害/失去等量体力上限，当其回复体力/增加体力上限后，你回复等量的体力/增加等量体力上限。',
+    zshy_xianfu_info: '锁定技。游戏开始时或当〖先辅〗角色死亡后，你选择一名其他角色，当其受到伤害/失去体力上限后，你受到等量的伤害/失去等量体力上限，当其回复体力/增加体力上限后，你回复等量的体力/增加等量体力上限。',
     zshy_chouce: '筹策',
     zshy_chouce_info: '当你受到1点伤害后，你可判定，若结果为：黑色，你摸一张牌，然后弃置一名角色区域里的一张牌；红色，你回复1点体力，然后选择一名角色，其摸一张牌，若其是〖先辅〗选择的角色，改为其摸两张牌。',
 
     zshy_AAZZyanghuJIN: `墟羊祜`,
     zshy_huaiyuan: '怀远', zshy_huaiyuanx: '绥',
-    zshy_huaiyuan_info: '①游戏开始时，你将你的手牌标记为「绥」。②当你失去一张「绥」后，你令一名角色执行一项：1.其的体力上限与手牌上限+1。2.其的出杀次数与攻击范围+1。3.其回复1点体力并摸一张牌。③当你死亡时，你可令一名其他角色的手牌上限+X，且攻击范围+Y（X和Y为你自己被执行过〖怀远②〗的选项一和选项二的次数）。',
+    zshy_huaiyuan_info: '①游戏开始时，你将你的手牌标记为「绥」。②当你失去一张「绥」后，你令一名角色执行一项：1.其的体力上限与手牌上限+1。2.其的出杀次数与攻击范围+1。3.其回复1点体力并摸一张牌。③当你死亡时，你可令一名其他角色获得你的全部增益：其的体力上限与手牌上限+X，且其的出杀次数与攻击范围+Y（X和Y分别为你发动〖怀远②〗时选择选项一、选项二的次数）。',
     zshy_chongxin: '崇信',
     zshy_chongxin_info: '出牌阶段限一次，你可重铸至多两张牌，且令一名有牌的其他角色也重铸至多两张牌。',
     zshy_dezhang: '德彰',
@@ -178,6 +177,17 @@ const 女史·留史巾帼 = {
     zshy_ZXfuhan: '扶汉',
     zshy_ZXfuhan_info: '①你的回合开始或结束时，若你的「梅影」数大于0，则你可从X名蜀势力武将牌中选择至多Y名（X为「梅影」数且至多为你体力上限的2倍，Y为你的体力上限），然后获得这些武将的所有技能直到被替换。②当你的「梅影」数不小于<span data-nature="shenmm">X/2X/3X/4X</span>（X为你的体力上限），则〖扶汉〗选择的武将品质不低于<span data-nature="shenmm">A/S/SS/SSS</span>。',
 
+    zshy_AAZZhuamanJMGX: '墟花鬘',
+    zshy_manyi: '蛮裔',
+    zshy_manyi_info: '锁定技。当你成为【南蛮入侵】的目标时，取消之，然后你回复1点体力或摸一张牌。',
+    zshy_mansi: '蛮嗣',
+    zshy_mansi_info: '①出牌阶段，你可将所有手牌当作【南蛮入侵】使用。②当有角色受到【南蛮入侵】的伤害后，你回复1点体力或摸一张牌。',
+    zshy_souying: '薮影',
+    zshy_souying_info: '当<span class=thundertext>你对其他角色</span>/<span class=firetext>其他角色对你</span>使用基本或普通锦囊牌指定唯一目标后，你可<span class=thundertext>获得此牌对应所有实体牌</span>/<span class=firetext>令此牌对你无效</span>，若本回合已发动过〖薮影〗，则你弃置一张牌或本回合〖薮影〗失效。',
+    zshy_zhanyuan: '战缘',
+    zshy_zhanyuan_info: `觉醒技。当你因${get.poptip(`zshy_mansi`)}回复或摸牌共累计至七次时，你将体力上限调整为7并回复7点体力，然后可选择一名其他角色与其获得${get.poptip(`zshy_xili`)}。`,
+    zshy_xili: '系力',
+    zshy_xili_info: `当其他拥有〖系力〗的角色对没有〖系力〗的角色造成伤害时，你可令此伤害+1，然后你与其回复1点体力或摸一张牌。`,
 };
 const 少微·能人异士 = {
     zshy_AAZZpengyangOL: `墟彭羕`,
@@ -246,6 +256,14 @@ const 灯愿·祈福武将 = {
     zshy_shanjia: '缮甲',
     zshy_shanjia_info: '锁定技。一名角色的准备阶段或当你受到伤害后，你从牌堆或弃牌堆中随机使用一张装备牌并增加1点护甲，然后可使用一张无视距离且不限次数的【杀】。',
 
+    zshy_AAZZcaojinyuCCXH: `墟曹金玉`,
+    zshy_chunhui: '春晖',
+    zshy_chunhui_info: '一名角色的准备阶段或当你受到伤害后，令一名其他角色交给你一张牌。若此牌为黑色，本轮你与其下一次使用红色牌时，可为此牌增加或减少一个目标（至多减至1）。',
+    zshy_xiasheng: '夏晟',
+    zshy_xiasheng_info: '锁定技。①你使用黑色牌时回复1点体力或摸一张牌。②你使用红色牌时可多指定一个目标。',
+    zshy_qiumu: '秋暮',
+    zshy_qiumu_info: `锁定技。其他角色进入濒死状态时，你获得其所有黑色牌，并将${get.poptip('zshy_chunhui')}、${get.poptip('zshy_xiasheng')}或〖秋暮〗描述中的颜色限制去除。`,
+
     zshy_AAZZcaoshuangJMGX: '墟曹爽',
     zshy_tuogu: '托孤',
     zshy_tuogu_info: '锁定技。<span class=thundertext>每轮游戏开始时</span>/<span class=firetext>其他角色死亡后</span>，你回复1点体力或摸一张牌，然后可选择获得<span class=thundertext>四个随机技能中的一个直到被替换</span>/<span class=firetext>其武将牌上的一个技能</span>。',
@@ -266,6 +284,12 @@ const 灯愿·祈福武将 = {
     zshy_xiefang: '撷芳',
     zshy_xiefang_info: '锁定技。你的进攻距离与手牌上限+X（X为场上女性角色数+1）。',
 
+    zshy_AAZZlvlingqiOL: `墟吕玲绮`,
+    zshy_olqiwu: '绮武',
+    zshy_olqiwu_info: `出牌阶段，你可以弃置任意张牌，视为使用一张无距离次数限制的【杀】并令目标角色弃置X张牌（X为你弃置牌包含的花色数）。若你与其因此弃置的牌：包含【闪】，你获得其中的【闪】且这些牌本回合不计入手牌上限；不包含【闪】，此【杀】不可被响应。`,
+    zshy_olzhuangrong: '妆戎',
+    zshy_olzhuangrong_info: `①锁定技，一名角色的回合开始时，将${get.poptip('zshy_shufazijinguan')}、${get.poptip('zshy_wushuangfangtianji')}与${get.poptip('zshy_linglongshimandai')}/${get.poptip('zshy_hongmianbaihuapao')}中的一张（防具二者由你选择）从游戏外置入你的对应空置装备栏（这些牌离开你的装备区后，销毁之）。②一名角色的回合结束时，若你发动过这些装备的效果，你增加1点体力上限并回复1点体力。`,
+
     zshy_AAZZpanshu: `墟潘淑`,
     zshy_weiyi: '威仪',
     zshy_weiyi_info: '当有角色受到伤害后，你可选择：1.若其体力值不小于你，则其失去1点体力。2.若其体力值不大于你且其已受伤，则其回复1点体力。',
@@ -274,7 +298,7 @@ const 灯愿·祈福武将 = {
 
     zshy_AAZZwolongfengchuJMGX: '墟卧龙凤雏',
     zshy_youlong: '游龙',
-    zshy_youlong_info: '状态技。①每回合限两次，当你需要<span data-nature="shenmm">使用/打出</span>一张基本牌或锦囊牌时，你可发动〖游龙〗，视为<span data-nature="shenmm">使用/打出</span>之。②你使用的<span data-nature="shenmm">黑/无</span>色锦囊牌<span data-nature="shenmm">无法响应/基础数值+1</span>；你使用的红色锦囊牌指定目标后，可对其造成1点火焰伤害。',
+    zshy_youlong_info: '状态技。①每回合限两次，当你需要<span data-nature="shenmm">使用/打出</span>一张基本牌或锦囊牌时，你可发动〖游龙〗，视为<span data-nature="shenmm">使用/打出</span>之。②你使用的<span data-nature="shenmm">黑/无</span>色锦囊牌<span data-nature="shenmm">使用时不能被响应/基础数值+1</span>；你使用的红色锦囊牌指定目标后，可对其造成1点火焰伤害。',
     zshy_luanfeng: '鸾凤',
     zshy_luanfeng_info: '状态技。①当你使用牌指定其他角色为目标时，该角色横置武将牌。②每局每名角色限一次，当一名角色进入濒死状态时，你可令其增加1点体力上限并回复至满体力，然后恢复其被废除的装备栏并令其摸四张牌。若该角色为你，则〖游龙〗每回合限制次数调整为你的体力上限且你受到的火焰伤害改为回复效果。',
 
@@ -284,6 +308,38 @@ const 灯愿·祈福武将 = {
     zshy_yilie: '义烈',
     zshy_yilie_info: '你可将两张牌当作任意基本牌或伤害类锦囊牌使用或打出。',
 
+    zshy_AAZZsunhanhuaCCXH: `墟孙寒华`,
+    zshy_huaguang: '华光',
+    zshy_huaguang_info: '一名角色的回合开始时或当你受到伤害后，你可选择：1.将一张【彩莲】置入一个装备栏；2.修改一张【彩莲】的花色；3.摸一张牌。每轮开始时，你选择〖荡魔〗、〖济惠〗、〖霞举〗中的一个永久获得。',
+    zshy_cailian: '彩莲',
+    zshy_cailian_info: '锁定技。你每拥有一张【彩莲】，你造成的伤害或回复+1；你与此牌花色相同的手牌不计入手牌上限。当一张装备牌即将置入你装备有【彩莲】的装备栏时，或【彩莲】置入已有装备的装备栏时，你令该装备牌置入弃牌堆，此【彩莲】获得其装备技能与距离效果（每张【彩莲】限一次，花色仍为原花色，持续至其离开装备区）。当你失去【彩莲】后，你回复1点体力或摸一张牌。',
+    zshy_xuanbai: '玄白',
+    zshy_xuanbai_info: '锁定技。当【彩莲】进入你的一个装备栏后，依据其所在的装备栏，你拥有对应的形态：武器栏〖荡魔〗，防具栏〖济惠〗，宝物栏〖霞举〗；对应装备栏没有【彩莲】时，你失去该形态。',
+    zshy_dangmo: '荡魔',
+    zshy_dangmo_info: '锁定技。你使用仅指定单一目标伤害牌时，为其选择至少一项：1.额外结算一次；2.目标数+1。',
+    zshy_jihui: '济惠',
+    zshy_jihui_info: '锁定技。一名角色回复体力后，你回复1点体力或摸一张牌。当你失去牌时，若你失去的牌数不小于你的体力值，你获得一张【桃】。',
+    zshy_xiaju: '霞举',
+    zshy_xiaju_info: '锁定技。当你失去牌后，你获得一张你手牌中没有的花色的牌。若你因此凑齐四种花色，下次此技能获得的牌数+1。',
+    zshy_cailian_w: '彩莲',
+    zshy_cailian_w_info: '锁定技。你每拥有一张【彩莲】，你造成的伤害或回复+1；你与此牌花色相同的手牌不计入手牌上限。当一张装备牌即将置入你装备有【彩莲】的装备栏时，或【彩莲】置入已有装备的装备栏时，你令该装备牌置入弃牌堆，此【彩莲】获得其装备技能与距离效果（每张【彩莲】限一次，花色仍为原花色，持续至其离开装备区）。当你失去【彩莲】后，你回复1点体力或摸一张牌。',
+    zshy_cailian_a: '彩莲',
+    zshy_cailian_a_info: '锁定技。你每拥有一张【彩莲】，你造成的伤害或回复+1；你与此牌花色相同的手牌不计入手牌上限。当一张装备牌即将置入你装备有【彩莲】的装备栏时，或【彩莲】置入已有装备的装备栏时，你令该装备牌置入弃牌堆，此【彩莲】获得其装备技能与距离效果（每张【彩莲】限一次，花色仍为原花色，持续至其离开装备区）。当你失去【彩莲】后，你回复1点体力或摸一张牌。',
+    zshy_cailian_t: '彩莲',
+    zshy_cailian_t_info: '锁定技。你每拥有一张【彩莲】，你造成的伤害或回复+1；你与此牌花色相同的手牌不计入手牌上限。当一张装备牌即将置入你装备有【彩莲】的装备栏时，或【彩莲】置入已有装备的装备栏时，你令该装备牌置入弃牌堆，此【彩莲】获得其装备技能与距离效果（每张【彩莲】限一次，花色仍为原花色，持续至其离开装备区）。当你失去【彩莲】后，你回复1点体力或摸一张牌。',
+
+    zshy_shufazijinguan: '束发紫金冠',
+    zshy_shufazijinguan_skill: '束发紫金冠',
+    zshy_shufazijinguan_info: '一名角色的准备阶段开始时，你可以对一名其他角色造成1点伤害。',
+    zshy_linglongshimandai: '玲珑狮蛮带',
+    zshy_linglongshimandai_skill: '玲珑狮蛮带',
+    zshy_linglongshimandai_info: '当你成为其他角色使用的牌的唯一目标后，你可以进行判定。若判定结果为红色，则此牌对你无效。',
+    zshy_hongmianbaihuapao: '红棉百花袍',
+    zshy_hongmianbaihuapao_skill: '红棉百花袍',
+    zshy_hongmianbaihuapao_info: '当你受到属性伤害时，改为伤害来源受到此属性伤害。',
+    zshy_wushuangfangtianji: '无双方天戟',
+    zshy_wushuangfangtianji_skill: '无双方天戟',
+    zshy_wushuangfangtianji_info: '当你因执行【杀】的效果而造成伤害后，你摸一张牌并弃置目标角色的一张牌。',
 };
 
 const translate = {

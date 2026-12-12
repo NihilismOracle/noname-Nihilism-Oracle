@@ -13,7 +13,7 @@ const characterReplace = {
     caochong: ['zshy_AAZZcaochongYJCM'],//墟曹冲
     caofang: ['zshy_AAZZcaofangJMGX'],//墟曹芳
     caojie: ['caojie', 'zshy_AAZZcaojieYJCM'],//墟曹节
-    caojinyu: ['zshy_AAZZcaojinyuJMGX', 'zshy_AAZZcaojinyuOL'],//墟曹金玉
+    caojinyu: ['zshy_AAZZcaojinyuJMGX', 'zshy_AAZZcaojinyuCCXH'],//墟曹金玉
     caomao: ['zshy_AAZZcaomaoLXXH'],//墟曹髦
     caopi: ['zshy_AAZZcaopiSHZL', 'zshy_AAYAcaopi'],//墟曹丕、烬曹丕
     caoren: ['zshy_AAZZcaorenSHZL'],//墟曹仁
@@ -77,7 +77,7 @@ const characterReplace = {
     jiachong: ['zshy_AAZZjiachongWDWB'],//墟贾充
     jiangwei: ['zshy_AAZZjiangweiSHZL', 'zshy_AAZZjiangweiSP', 'zshy_AAZZjiangweiSBFM'],//墟姜维、墟SP姜维、墟谋姜维
     jianyong: ['zshy_AAZZjianyongYJCM'],//墟简雍
-    jiaxu: ['zshy_AAZZjiaxuSHZL', 'zshy_AAZZjiaxuSP', 'zshy_AAYAjiaxu'],//墟贾诩、墟SP贾诩、烬贾诩
+    jiaxu: ['zshy_AAZZjiaxuSHZL', 'zshy_AAZZjiaxuSP', 'zshy_AAYAjiaxu', 'zshy_AAZZjiaxuSBFM'],//墟贾诩、墟SP贾诩、烬贾诩、墟谋贾诩
     jikang: ['zshy_AAZZjikangYJCM'],//墟嵇康
     yj_jushou: ['zshy_AAZZjushouYJCM'],//墟沮授
     kuailiangkuaiyue: ['kuailiangkuaiyue', 'zshy_AAZZpengliangpengyueSHZL'],//墟蒯良蒯越
@@ -110,7 +110,7 @@ const characterReplace = {
     luzhi: ['luzhi', 'zshy_AAZZluzhiJMGX'],//墟鲁芝
     yl_luzhi: ['yl_luzhi', 'zshy_AAZZluzhiSHZL'],//墟卢植
     lvbu: ['zshy_AAZZlvbuBZ', 'zshy_AAZZlvbuMO'],//墟吕布、墟魔吕布
-    lvlingqi: ['lvlingqi', 'zshy_AAZZlvlingqiJMGX'],//墟吕玲绮
+    lvlingqi: ['lvlingqi', 'zshy_AAZZlvlingqiJMGX', 'zshy_AAZZlvlingqiOL'],//墟吕玲绮（群英荟萃/璀璨星河）
     lvmeng: ['zshy_AAZZlvmengBZ'],//墟吕蒙
     machao: ['zshy_AAZZmachaoBZ', 'zshy_AAZZmachaoSP'],//墟马超、墟SP马超
     madai: ['zshy_AAZZmadaiYJCM'],//墟马岱
@@ -171,7 +171,7 @@ const characterReplace = {
     sunchen: ['sunchen', 'zshy_AAZZsunchenJMGX'],//墟孙綝
     sundeng: ['zshy_AAZZsundengYJCM'],//墟孙登
     sunhao: ['sunhao', 'zshy_AAZZsunhaoJMGX'],//墟孙皓
-    sunhanhua: ['zshy_AAZZsunhanhuaMB'],//墟孙寒华
+    sunhanhua: ['zshy_AAZZsunhanhuaMB', 'zshy_AAZZsunhanhuaCCXH'],//墟孙寒华、墟孙寒华（璀璨星河）
     sunjian: ['zshy_AAZZsunjianSHZL', 'zshy_AAZZsunjianSBFM'],//墟孙坚、墟谋孙坚
     sunliang: ['zshy_AAZZsunliangSHZL'],//墟孙亮
     sunluban: ['zshy_AAZZsunlubanYJCM'],//墟孙鲁班

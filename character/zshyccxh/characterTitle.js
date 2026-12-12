@@ -2,7 +2,6 @@ import { lib, game, ui, get, ai, _status } from '../../../../noname.js';
 export const 天极·皇室宗亲 = {
     zshy_AAZZbianfurenCCXH: `奕世之雍容`,
     zshy_AAZZcaoangJMGX: '御坚不怯',
-    zshy_AAZZcaojinyuOL: `春秋盈昃`,
     zshy_AAZZcaoxiancaohuaJMGX: `锦瑟良缘`,
     zshy_AAZZcaoyu: `燕王`,
     zshy_AAZZhuanshujun: `环佩解君`,
@@ -13,6 +12,7 @@ export const 天极·皇室宗亲 = {
     zshy_AAZZruiji: `柔荑弄钺`,
     zshy_AAZZsunhaoJMGX: '暴戾盗睢',
 
+    zshy_AAZZliubianJMGX: '彼岸幽霜',
 };
 export const 四弼·辅国文曲 = {
     zshy_AAZZcaoxi: `魁立倾厦`,
@@ -36,6 +36,7 @@ export const 女史·留史巾帼 = {
     zshy_AAZZzhangxingcaiJMGX: '金枝玉叶',
     zshy_AAZZzhaoxiangJMGX: '月痕芳影',
 
+    zshy_AAZZhuamanJMGX: '锋丽鬘影',
 };
 export const 少微·能人异士 = {
     zshy_AAZZpengyangOL: `翻然轻举`,
@@ -53,12 +54,15 @@ export const 虎贲·勇冠三军 = {
 export const 灯愿·祈福武将 = {
     zshy_AAZZbaosanniangJMGX: `凤舞龙翔`,
     zshy_AAZZcaochunJMGX: '虎豹英骑',
+    zshy_AAZZcaojinyuCCXH: `水殿香来`,
     zshy_AAZZcaoshuangJMGX: '安逸奢靡',
     zshy_AAZZcaoyingJMGX: '长夜临曦',
     zshy_AAZZguansuoJMGX: '承父武志',
     zshy_AAZZpanshu: `江东神女`,
     zshy_AAZZwolongfengchuJMGX: '赤壁链火',
     zshy_AAZZzhouchuJMGX: '翻浪搏蛟',
+    zshy_AAZZsunhanhuaCCXH: '月照琉璃',
+    zshy_AAZZlvlingqiOL: '浮光掠影',
 
 };
 

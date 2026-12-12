@@ -30,6 +30,9 @@ const Vsinger = {
 const SlayTheSpire = {
     zshy_AAAEsilent: '静默猎手',
 };
+const AI乱流 = {
+    zshy_AAAFdeepseek: '万象问答者',
+};
 
 function setTitle(object) {
     if (object && typeof object === 'object') {
@@ -44,7 +47,7 @@ function setTitle(object) {
     return object;
 }
 const characterTitle = {
-    ...远古遗神, ...江山多殇, ...异界来客, ...Vsinger, ...SlayTheSpire,
+    ...远古遗神, ...江山多殇, ...异界来客, ...Vsinger, ...SlayTheSpire, ...AI乱流,
 };
 setTitle(characterTitle);
 export default characterTitle;

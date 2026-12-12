@@ -57,6 +57,7 @@ game.import('character', function () {
             if (Nihilism.translate[name].indexOf('言和') === 0) Nihilism.translate[name + '_prefix'] = '言和';
             if (Nihilism.translate[name].indexOf('乐正绫') === 0) Nihilism.translate[name + '_prefix'] = '乐正绫';
             if (Nihilism.translate[name].indexOf('乐正龙牙') === 0) Nihilism.translate[name + '_prefix'] = '乐正龙牙';
+            if (Nihilism.translate[name].indexOf('深度求索') === 0) Nihilism.translate[name + '_prefix'] = '深度求索';
         };
     };
     if (!lib.config.characters.includes('Nihilism')) lib.config.characters.remove('Nihilism');

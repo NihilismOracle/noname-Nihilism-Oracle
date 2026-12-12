@@ -1,4 +1,16 @@
 import { lib, game, ui, get, ai, _status } from '../../../../noname.js'
+// 奋音：取该玩家本局使用或打出的上一张牌（跨回合，含打出）。
+function fenyinLastCard(player, current) {
+    let card = null;
+    for (const event of game.getAllGlobalHistory('everything')) {
+        if (event === current) break;
+        if (event.player !== player) continue;
+        if (event.name !== 'useCard' && event.name !== 'respond') continue;
+        card = event.card;
+    }
+    return card;
+}
+
 const 袖里乾坤 = {
     //墟曹纯
     zshy_mbshanjia: {//缮甲
@@ -67,15 +79,17 @@ const 袖里乾坤 = {
         filter(event, player) {
             return !event.numFixed;
         },
-        check() {
-            return true;
-        },
         async content(event, trigger, player) {
             let equip = 0;
             for (const p of game.players) equip += p.countCards('e');
             trigger.num += 1 + Math.ceil(equip / 2);
         },
-        group: ['zshy_dujin_jiliu'],
+        group: ['zshy_dujin_jiliu', 'zshy_dujin_chong'],
+        mod: {
+            maxHandcard(player, num) {
+                return num + 2;
+            },
+        },
         subSkill: {
             jiliu: {
                 audio: `dujin`,
@@ -90,6 +104,25 @@ const 袖里乾坤 = {
                 },
                 ai: {
                     maixie: true,
+                },
+            },
+            chong: {
+                audio: `dujin`,
+                trigger: { player: 'phaseDrawEnd' },
+                filter(event, player) {
+                    return game.hasPlayer(function (current) {
+                        return current != player && player.canUse({ name: 'sha', isCard: true }, current, false);
+                    });
+                },
+                direct: true,
+                async content(event, trigger, player) {
+                    const next = player.chooseUseTarget({
+                        card: new lib.element.VCard({ name: 'sha', isCard: true }),
+                        nodistance: true,
+                        prompt: '【独进】：是否视为使用一张无距离限制的【杀】？',
+                    });
+                    next.logSkill = 'zshy_dujin';
+                    await next;
                 },
             },
         },
@@ -230,7 +263,7 @@ const 袖里乾坤 = {
             }
             return event.name == 'die' || (event.cards.includes(player.storage.zshy_jinglve3) && (event.name == 'gain' || (event.position != ui.ordering && event.position != ui.discardPile)));
         },
-        content() {
+        async content(event, trigger, player) {
             player.removeSkill('zshy_jinglve2');
         },
         group: 'zshy_jinglve3',
@@ -598,11 +631,13 @@ const 袖里乾坤 = {
         },
     },
 
-
     //墟孙茹
     zshy_yingjian: {//影箭
         audio: 'qingyi',
-        trigger: { player: 'phaseZhunbeiBegin' },
+        trigger: {
+            global: 'phaseZhunbeiBegin',
+            player: 'damageEnd',
+        },
         direct: true,
         async content(event, trigger, player) {
             const next = player.chooseUseTarget('###是否发动【影箭】？###视为使用一张没有距离限制的【杀】', { name: 'sha' }, false, 'nodistance');
@@ -618,7 +653,7 @@ const 袖里乾坤 = {
         audio: 'shixin',
         trigger: { player: 'damageBegin4' },
         filter(event) {
-            return event.hasNature('fire');
+            return event.hasNature('fire') || event.num > 1;
         },
         forced: true,
         async content(event, trigger, player) {
@@ -636,37 +671,39 @@ const 袖里乾坤 = {
         },
     },
 
+
     //墟留赞
     zshy_fenyin: {//奋音
         audio: 'fenyin',
-        locked: false,
-        mod: {
-            aiOrder(player, card, num) {
-                if (typeof card == 'object' && player == _status.currentPhase) {
-                    const evt = player.getLastUsed();
-                    if (evt && evt.card && get.color(evt.card) != 'none' && get.color(card) != 'none' && get.color(evt.card) != get.color(card)) {
-                        return num + 10;
-                    }
-                }
-            },
-        },
-        trigger: { player: 'useCard' },
+        trigger: { player: ['useCard', 'respond'] },
         frequent: true,
+        locked: false,
         filter(event, player) {
-            if (_status.currentPhase != player) {
+            const color = get.color(event.card, player);
+            if (!color || color == 'none') {
                 return false;
             }
-            const color2 = get.color(event.card);
-            player.addTip('zshy_fenyin', '奋音 ' + get.translation(color2), true);
-            const evt = player.getLastUsed(1);
-            if (!evt) {
+            const last = fenyinLastCard(player, event);
+            if (!last) {
                 return false;
             }
-            const color1 = get.color(evt.card);
-            return color1 && color2 && color1 != 'none' && color2 != 'none' && color1 != color2;
+            const lastColor = get.color(last, player);
+            return !!lastColor && lastColor != 'none' && lastColor != color;
         },
         async content(event, trigger, player) {
-            player.draw('nodelay');
+            await player.chooseDrawRecover(true);
+        },
+        mod: {
+            aiOrder(player, card, num) {
+                if (typeof card != 'object' || player != _status.currentPhase) return;
+                const last = fenyinLastCard(player);
+                if (!last) return;
+                const color = get.color(card, player);
+                const lastColor = get.color(last, player);
+                if (color && lastColor && color != 'none' && lastColor != 'none' && color != lastColor) {
+                    return num + 10;
+                }
+            },
         },
         ai: {
             threaten: 3,
@@ -674,7 +711,7 @@ const 袖里乾坤 = {
     },
 
     //墟庞德公/祢衡
-    zshy_xinfu_pingcai: {
+    zshy_pingcai: {
         audio: 'xinfu_pingcai',
         async wolong_card(event, trigger, player) {
             const ingame = game.hasPlayer(function (current) {
@@ -911,13 +948,13 @@ const 袖里乾坤 = {
                     filterCard: () => false,
                     selectCard: -1,
                     takara: links[0][2],
-                    content: lib.skill.zshy_xinfu_pingcai.contentx
+                    content: lib.skill.zshy_pingcai.contentx
                 };
             }
         },
         async contentx(event, trigger, player) {
             event.pingcai_delayed = true;
-            const name = lib.skill.zshy_xinfu_pingcai_backup.takara;
+            const name = lib.skill.zshy_pingcai_backup.takara;
             event.cardname = name;
             event.videoId = lib.status.videoId++;
             if (player.isUnderControl()) {
@@ -989,16 +1026,16 @@ const 袖里乾坤 = {
             };
             var chooseButton = function (id, name2) {
                 var event2 = _status.event;
-                _status.zshy_xinfu_pingcai_finished = false;
+                _status.zshy_pingcai_finished = false;
                 var dialog = ui.create.dialog('forcebutton', 'hidden');
                 dialog.textPrompt = dialog.add('<div class="text center">擦拭掉宝物上的灰尘吧！</div>');
                 event2.switchToAuto = function () {
                     event2._result = {
-                        bool: _status.zshy_xinfu_pingcai_finished
+                        bool: _status.zshy_pingcai_finished
                     };
                     game.resume();
                     _status.imchoosing = false;
-                    _status.zshy_xinfu_pingcai_finished = true;
+                    _status.zshy_pingcai_finished = true;
                 };
                 dialog.classList.add('fixed');
                 dialog.classList.add('scroll1');
@@ -1040,7 +1077,7 @@ const 袖里乾坤 = {
                 ctx.fillRect(0, 0, canvas.width, canvas.height);
                 canvas.onmousedown = function (ev) {
                     canvas.onmousemove = function (e) {
-                        if (_status.zshy_xinfu_pingcai_finished) {
+                        if (_status.zshy_pingcai_finished) {
                             return;
                         }
                         ctx.beginPath();
@@ -1053,8 +1090,8 @@ const 袖里乾坤 = {
                             }
                         }
                         if (sum >= canvas.width * canvas.height * 0.6) {
-                            if (!_status.zshy_xinfu_pingcai_finished) {
-                                _status.zshy_xinfu_pingcai_finished = true;
+                            if (!_status.zshy_pingcai_finished) {
+                                _status.zshy_pingcai_finished = true;
                                 event2.switchToAuto();
                             }
                         }
@@ -1062,7 +1099,7 @@ const 袖里乾坤 = {
                 };
                 canvas.ontouchstart = function (ev) {
                     canvas.ontouchmove = function (e) {
-                        if (_status.zshy_xinfu_pingcai_finished) {
+                        if (_status.zshy_pingcai_finished) {
                             return;
                         }
                         ctx.beginPath();
@@ -1078,8 +1115,8 @@ const 袖里乾坤 = {
                             }
                         }
                         if (sum >= canvas.width * canvas.height * 0.6) {
-                            if (!_status.zshy_xinfu_pingcai_finished) {
-                                _status.zshy_xinfu_pingcai_finished = true;
+                            if (!_status.zshy_pingcai_finished) {
+                                _status.zshy_pingcai_finished = true;
                                 event2.switchToAuto();
                             }
                         }
@@ -1113,7 +1150,7 @@ const 袖里乾坤 = {
             event._result = result;
             game.broadcastAll(
                 function (id, result2, player2) {
-                    _status.zshy_xinfu_pingcai_finished = true;
+                    _status.zshy_pingcai_finished = true;
                     var dialog = get.idDialog(id);
                     if (dialog) {
                         dialog.textPrompt.innerHTML = '<div class="text center">' + (get.translation(player2) + '擦拭宝物' + (result2.bool ? '成功！' : '失败…')) + '</div>';
@@ -1133,7 +1170,7 @@ const 袖里乾坤 = {
             game.broadcastAll('closeDialog', event.videoId);
             if (result.bool) {
                 player.logSkill('pcaudio_' + event.cardname);
-                event.insert(lib.skill.zshy_xinfu_pingcai[event.cardname], {
+                event.insert(lib.skill.zshy_pingcai[event.cardname], {
                     player
                 });
             }
@@ -1150,7 +1187,7 @@ const 袖里乾坤 = {
     },
 
     //墟庞德公/祢衡
-    zshy_xinfu_pdgyingshi: {
+    zshy_pdgyingshi: {
         mod: {
             targetEnabled(card, player, target) {
                 if (get.type(card) == 'delay') {
@@ -1162,7 +1199,7 @@ const 袖里乾坤 = {
             player: ['phaseZhunbeiBefore', 'phaseJieshuBefore']
         },
         forced: true,
-        group: 'zshy_xinfu_pdgyingshi2',
+        group: 'zshy_pdgyingshi2',
         async content(event, trigger, player) {
             trigger.cancel();
             game.log(player, '跳过了', event.triggername == 'phaseZhunbeiBefore' ? '准备阶段' : '结束阶段');
@@ -1170,13 +1207,13 @@ const 袖里乾坤 = {
     },
 
     //墟庞德公/祢衡
-    zshy_xinfu_pdgyingshi2: {
+    zshy_pdgyingshi2: {
         popup: false,
         trigger: {
             player: 'phaseJudgeBefore'
         },
         forced: true,
-        sourceSkill: 'zshy_xinfu_pdgyingshi',
+        sourceSkill: 'zshy_pdgyingshi',
         async content(event, trigger, player) {
             trigger.cancel();
             game.log(player, '跳过了判定阶段');
@@ -1315,7 +1352,7 @@ const 袖里乾坤 = {
     },
 
     //墟马钧/郑玄
-    zshy_xinfu_jingxie: {
+    zshy_jingxie: {
         audio: 'xinfu_jingxie',
         video(player, info) {
             var l2 = player.getCards(info[0] ? 'e' : 'h'), l1 = info[1];
@@ -1354,7 +1391,7 @@ const 袖里乾坤 = {
             if (bool) {
                 player.removeEquipTrigger(card.card || card);
             }
-            game.addVideo('skill', player, ['zshy_xinfu_jingxie', [bool, get.cardInfo(card)]]);
+            game.addVideo('skill', player, ['zshy_jingxie', [bool, get.cardInfo(card)]]);
             game.broadcastAll(
                 function (card2, bool2, player2) {
                     card2.init([card2.suit, card2.number, 'rewrite_' + card2.name]);
@@ -1381,7 +1418,7 @@ const 袖里乾坤 = {
                 player: 1
             }
         },
-        group: ['zshy_xinfu_jingxie_recast'],
+        group: ['zshy_jingxie_recast'],
         subSkill: {
             recast: {
                 audio: 'zshy_xinfu_jingxie',
@@ -1394,7 +1431,7 @@ const 袖里乾坤 = {
                     if (player != event.dying) {
                         return false;
                     }
-                    return player.hasCard((card) => lib.skill.zshy_xinfu_jingxie.subSkill.recast.filterCard(card, player), 'he');
+                    return player.hasCard((card) => lib.skill.zshy_jingxie.subSkill.recast.filterCard(card, player), 'he');
                 },
                 position: 'he',
                 discard: false,
@@ -1965,7 +2002,7 @@ const 袖里乾坤 = {
             }
             game.updateRoundNumber();
             const result2 = await player.chooseTarget(true, '将整理出的经典置于一名角色的武将牌上').set('ai', function (target2) {
-                if (target2.hasSkill('zshy_xinfu_pdgyingshi')) {
+                if (target2.hasSkill('zshy_pdgyingshi')) {
                     return 0;
                 }
                 let player2 = _status.event.player;
@@ -2118,7 +2155,7 @@ const 袖里乾坤 = {
             }).set('ai', function (target) {
                 var player2 = _status.event.player;
                 var att = -get.attitude(player2, target), attx = att * 2;
-                if (att <= 0 || target.hasSkill('zshy_xinfu_pdgyingshi')) {
+                if (att <= 0 || target.hasSkill('zshy_pdgyingshi')) {
                     return 0;
                 }
                 if (target.hasJudge('lebu')) {
@@ -5547,8 +5584,686 @@ const 袖里乾坤 = {
     },
 };
 
-const skill_ydb = {
-    ...袖里乾坤,
+const SP组12 = {
+
+    // 墟司马昭
+    zshy_xiezheng: {//挟征
+        audio: 'ext:诸神寰宇/audio/character:2',
+        audioname2: {
+            zshy_AAZZsimazhaoLXXH_shadow: 'zshy_xiezheng_zshy_AAZZsimazhaoLXXH_shadow',
+        },
+        trigger: {
+            global: ['phaseJieshuBegin'],
+        },
+        direct: true,
+        filter(event, player) {
+            return game.countPlayer(function (target) {
+                return target.countCards('h') > 0 && target != player;
+            }) > 0;
+        },
+        async content(event, trigger, player) {
+            const str = '选择至多三名其他角色，将其手牌中所有【杀】置于牌堆顶。若有角色因此失去牌，你视为使用一张【兵临城下】（若使用此牌未造成伤害，你对自己造成1点伤害）。若无人因此失去牌，你观看并获得每名目标角色至多两张牌。';
+            const result = await player.chooseTarget(get.prompt('zshy_xiezheng'), str, [1, 3], function (card, player, target) {
+                return target != player && target.countCards('h') > 0;
+            }).set('ai', function (target) {
+                return get.attitude(_status.event.player, target) < 0;
+            }).forResult();
+            if (!result?.bool || !result.targets?.length) return;
+            player.logSkill('zshy_xiezheng', result.targets);
+            let lostSha = false;
+            for (const target of result.targets) {
+                if (!target.isIn()) continue;
+                const cards = target.getCards('h', { name: 'sha' });
+                if (!cards.length) continue;
+                target.$throw(cards.length, 1000);
+                const loss = target.lose(cards, ui.cardPile, 'insert');
+                await loss;
+                if (loss.cards2?.length) {
+                    lostSha = true;
+                    game.log(target, '将', '#y所有【杀】', '置于了牌堆顶');
+                }
+            }
+            // 全部目标结算完失牌后，只执行一个分支。
+            if (!lostSha) {
+                for (const target of result.targets) {
+                    if (player.isIn() && target.isIn() && target.countGainableCards(player, 'he')) {
+                        await player.gainPlayerCard(target, 'he', [1, 2], true, 'visible');
+                    }
+                }
+                return;
+            }
+            game.updateRoundNumber();
+            const card = { name: 'binglinchengxiax', isCard: true, zshy_xiezheng: true };
+            if (!player.isIn() || !player.hasUseTarget(card)) return;
+            const use = player.chooseUseTarget(card, true);
+            const used = await use.forResult();
+            if (!used?.bool || !player.isIn()) return;
+            const damaged = game.hasPlayer2(current => current.hasHistory('damage', evt => {
+                const effect = evt.getParent(card.name, true);
+                return effect?.getParent('chooseUseTarget', true) === use;
+            }), true);
+            if (!damaged) await player.damage(1, player);
+        },
+        subSkill: {
+            zshy_AAZZsimazhaoLXXH_shadow: { audio: 'ext:诸神寰宇/audio/character:2' },
+        }
+    },
+
+    zshy_qiantun: {//谦吞
+        audio: 'ext:诸神寰宇/audio/character:4',
+        enable: 'phaseUse',
+        groupSkill: 'wei',
+        usable: 1,
+        filterTarget(card, player, target) {
+            return player.canCompare(target) && target.countCards('h') && target != player;
+        },
+        filter(event, player) {
+            return player.group === 'wei' && game.hasPlayer(target => get.info('zshy_qiantun').filterTarget(null, player, target));
+        },
+        prompt: '出牌阶段限1次，你可令一名其他角色展示至少一张手牌，然后你与其进行拼点，其本次拼点牌只能从展示牌中选择：你赢，则你获得其展示牌，否则你获得其未展示牌。最后你展示手牌。',
+        async content(event, trigger, player) {
+            const target = event.target,
+                cards = target.getCards('h').sort((a, b) => get.number(a, target) - get.number(b, target));
+            const result = await target
+                .chooseCard('展示任意张手牌，只能用这些牌拼点', [1, Infinity], 'h', true)
+                .set('maxNum', get.number(cards[cards.length - 1], target))
+                .set('minNum', get.number(cards[0], target))
+                .set('ai', card => {
+                    const { player, maxNum, minNum } = get.event();
+                    if (maxNum > 12) {
+                        return 2;
+                    }
+                    if (minNum < 2) {
+                        if (get.number(card, player) == minNum) {
+                            return 2;
+                        }
+                        return 0;
+                    }
+                    if ([minNum, maxNum].some(num => get.number(card, player) == num)) {
+                        return 1;
+                    }
+                    return Math.random() - 0.5;
+                })
+                .forResult();
+            if (!result.bool) {
+                return;
+            }
+            await target.showCards(result.cards);
+            target.addGaintag(result.cards, 'zshy_qiantun_tag');
+            const next = player.chooseToCompare(target);
+            next.set('filterCard', (card, player) => {
+                const bool = cardx => cardx.hasGaintag('zshy_qiantun_tag');
+                return !player?.countCards('h', bool) || bool(card);
+            });
+            if (target.countCards('h') + 1 > result.cards.length * 2) {
+                next.set('small', true);
+            }
+            const result3 = await next.forResult();
+            target.removeGaintag('zshy_qiantun_tag');
+            if (result3.winner == player) {
+                player.logSkill('zshy_qiantun', [target], null, null, [3]);
+                const cards = target.getCards('h', card => result.cards.includes(card));
+                if (cards.length) {
+                    const result2 = cards.length > 2 ? await player
+                        .chooseButton([get.translation(event.name) + '：请选择你要获得的牌', cards], [1, Infinity], true)
+                        .set('ai', button => get.value(button.link))
+                        .forResult() : { bool: true, links: cards };
+                    if (result2?.bool && result2.links?.length) {
+                        await target.give(result2.links, player);
+                    }
+                }
+            } else {
+                player.logSkill('zshy_qiantun', [target], null, null, [4]);
+                const cards = target.getCards('h', card => !result.cards.includes(card));
+                if (cards.length) {
+                    const result2 = cards.length > 2 ? await player.chooseButton(
+                        [get.translation(event.name) + '：请选择你要获得的牌', (() => {
+                            if (player.hasSkillTag('viewHandcard', null, target, true)) {
+                                return cards;
+                            }
+                            return [cards.slice().randomSort(), 'blank'];
+                        })(),], [1, Infinity], true).set('ai', button => get.value(button.link)).forResult()
+                        : { bool: true, links: cards };
+                    if (result2?.bool && result2.links?.length) {
+                        await target.give(result2.links, player);
+                    }
+                }
+            }
+            await player.showHandcards(get.translation(player) + '发动了〖谦吞〗');
+        },
+        ai: {
+            order: 8,
+            result: {
+                target: -1,
+            },
+        },
+    },
+
+    zshy_zhaoxiong: {//昭凶
+        audio: 'ext:诸神寰宇/audio/character:2',
+        trigger: { player: ['damageEnd'] },
+        frequent: true,
+        limited: true,
+        persevereSkill: true,
+        skillAnimation: true,
+        animationColor: 'thunder',
+        mark: true,
+        intro: { content: 'limited' },
+        init: (player, skill) => (player.storage[skill] = false),
+        derivation: 'zshy_dangyi',
+        async content(event, trigger, player) {
+            player.awakenSkill(event.name);
+            player.changeSkin({ characterName: 'zshy_AAZZsimazhaoLXXH' }, 'zshy_AAZZsimazhaoLXXH_shadow');
+            await player.changeGroup('jin');
+            await player.addSkills('zshy_dangyi');
+        },
+        ai: {
+            combo: 'zshy_xiezheng',
+        },
+    },
+
+    zshy_weisi: {//威肆
+        audio: 'ext:诸神寰宇/audio/character:3',
+        enable: 'phaseUse',
+        usable: 1,
+        filterTarget(card, player, target) {
+            return target != player;
+        },
+        filter(event, player) {
+            return player.group === 'jin' && game.hasPlayer(target => get.info('zshy_weisi').filterTarget(null, player, target));
+        },
+        groupSkill: 'jin',
+        prompt: '出牌阶段限1次，你可选择一名其他角色，令其将任意张手牌移出游戏直到回合结束，然后视为对其使用一张【决斗】；此牌对其造成伤害后，你获得其所有手牌。',
+        async content(event, trigger, player) {
+            const { target } = event;
+            if (target.countCards('h')) {
+                const result = await target.chooseCard('将任意张手牌移出游戏直到本回合结束', [1, Infinity], 'h')
+                    .set('ai', card => {
+                        const { numx, player } = get.event();
+                        if (player.countCards('h', 'sha') <= numx) {
+                            return 9;
+                        }
+                        if (get.name(card, player) == 'sha') {
+                            return 0;
+                        }
+                        return 5;
+                    }).set('numx', player.countCards('h') / 4).forResult();
+                if (result.bool) {
+                    const next = target.addToExpansion(result.cards, 'giveAuto', target);
+                    next.gaintag.add('zshy_weisi');
+                    await next;
+                    target.when({
+                        global: ['phaseBefore', 'phaseAfter'],
+                    }).then(() => {
+                        const cards = player.getExpansions('zshy_weisi');
+                        if (cards.length) {
+                            player.gain(cards, 'draw');
+                            game.log(player, '收回了' + get.cnNumber(cards.length) + '张“威肆”牌');
+                        }
+                    });
+                }
+            }
+            const card = { name: 'juedou', isCard: true };
+            player.when({ source: 'damageSource', })
+                .filter(evt => evt.getParent(event.name) == event)
+                .then(() => {
+                    const cards = trigger.player.getCards('h');
+                    if (cards.length) {
+                        player.logSkill('zshy_weisi', [trigger.player], null, null, [3]);
+                        player.gainPlayerCard(trigger.player, 'h', true);
+                    }
+                });
+            if (player.canUse(card, target)) {
+                await player.useCard(card, target);
+            }
+        },
+        intro: {
+            markcount: 'expansion',
+            mark(dialog, storage, player) {
+                var cards = player.getExpansions('zshy_weisi');
+                if (player.isUnderControl(true)) {
+                    dialog.addAuto(cards);
+                } else {
+                    return '共有' + get.cnNumber(cards.length) + '张牌';
+                }
+            },
+        },
+        ai: {
+            order: 9,
+            result: {
+                target: -1,
+            },
+        },
+    },
+
+    zshy_dangyi: {//荡异
+        audio: 'ext:诸神寰宇/audio/character:2',
+        persevereSkill: true,
+        zhuSkill: true,
+        forced: true,
+        trigger: {
+            source: 'damageBegin1',
+        },
+        async content(event, trigger, player) {
+            trigger.num += player.getDamagedHp() + 1;
+        },
+    },
 };
 
+const 龙血玄黄 = {
+    //墟曹髦
+    zshy_qianlong: {//潜龙
+        audio: 'ext:诸神寰宇/audio/character:6',
+        persevereSkill: true,
+        trigger: {
+            player: ['zshy_qianlong_beginAfter', 'zshy_qianlong_addAfter', 'zshy_weitongAfter'],
+        },
+        filter(event, player) {
+            let skills = [];
+            let current = player.additionalSkills?.zshy_qianlong?.length ?? 0;
+            let target = player.countMark('zshy_qianlong') == lib.skill.zshy_qianlong.maxMarkCount ? lib.skill.zshy_qianlong.derivation.length : Math.floor(player.countMark('zshy_qianlong') / 25);
+            return target > current;
+        },
+        forced: true,
+        popup: false,
+        locked: false,
+        beginMarkCount: 25,
+        maxMarkCount: 100,
+        derivation: ['zshy_qingzheng', 'zshy_jiushi', 'zshy_fangzhu', 'zshy_juejin'],
+        addMark(player, num) {
+            num = Math.min(num, lib.skill.zshy_qianlong.maxMarkCount - player.countMark('zshy_qianlong'));
+            player.addMark('zshy_qianlong', num);
+        },
+        group: ['zshy_qianlong_begin', 'zshy_qianlong_add', 'zshy_qianlong_die'],
+        async content(event, trigger, player) {
+            const derivation = lib.skill.zshy_qianlong.derivation,
+                skills = player.countMark('zshy_qianlong') == lib.skill.zshy_qianlong.maxMarkCount ? derivation : derivation.slice(0, Math.floor(player.countMark('zshy_qianlong') / 25));
+            player.addAdditionalSkill('zshy_qianlong', skills);
+        },
+        marktext: '道',
+        intro: {
+            name: '道心(潜龙)',
+            name2: '道心',
+            content: '当前道心数为#',
+        },
+        subSkill: {
+            begin: {
+                audio: 'zshy_qianlong',
+                persevereSkill: true,
+                trigger: {
+                    global: 'phaseBefore',
+                    player: 'enterGame',
+                },
+                filter(event, player) {
+                    return event.name != 'phase' || game.phaseNumber == 0;
+                },
+                forced: true,
+                locked: false,
+                async content(event, trigger, player) {
+                    const num = game.hasPlayer(current => {
+                        return current !== player && current.group === 'wei' && player.hasZhuSkill('zshy_weitong', current);
+                    }) ? 100 : lib.skill.zshy_qianlong.beginMarkCount;
+                    lib.skill.zshy_qianlong.addMark(player, num);
+                },
+            },
+            add: {
+                audio: 'zshy_qianlong',
+                persevereSkill: true,
+                trigger: {
+                    player: ['gainAfter', 'damageEnd'],
+                    source: 'damageSource',
+                    global: 'loseAsyncAfter',
+                },
+                filter(event, player) {
+                    if (player.countMark('zshy_qianlong') >= lib.skill.zshy_qianlong.maxMarkCount) return false;
+                    if (event.name === 'damage') return event.num > 0;
+                    return event.getg(player).length > 0;
+                },
+                getIndex(event, player, triggername) {
+                    if (event.name === 'damage') return event.num;
+                    return 1;
+                },
+                forced: true,
+                locked: false,
+                async content(event, trigger, player) {
+                    let toAdd = 5 + 5 * (1 + (trigger.name === 'damage') + (event.triggername === 'damageSource'));
+                    lib.skill.zshy_qianlong.addMark(player, toAdd);
+                },
+            },
+            die: {
+                trigger: {
+                    player: 'dieBefore',
+                },
+                charlotte: true,
+                firstDo: true,
+                forced: true,
+                popup: false,
+                forceDie: true,
+                async content(event, trigger, player) {
+                    player.changeSkin({ characterName: 'zshy_AAZZcaomaoLXXH' }, 'zshy_AAZZcaomaoLXXH_dead');
+                },
+            },
+        },
+    },
+    zshy_weitong: {//卫统
+        audio: 'ext:诸神寰宇/audio/character:1',
+        persevereSkill: true,
+        zhuSkill: true,
+        trigger: {
+            player: 'zshy_qianlong_beginBegin',
+        },
+        forced: true,
+        locked: false,
+        async content(event, trigger, player) { },
+        ai: {
+            combo: 'zshy_qianlong',
+        },
+    },
+    zshy_qingzheng: {//清正
+        audio: 'ext:诸神寰宇/audio/character:2',
+        persevereSkill: true,
+        trigger: { player: 'phaseUseBegin' },
+        filter(event, player) {
+            return player.countCards('h') > 0;
+        },
+        direct: true,
+        async content(event, trigger, player) {
+            await Promise.all(event.next);
+            event.videoId = lib.status.videoId++;
+            if (player.isUnderControl()) game.swapPlayerAuto(player);
+            /**
+             * player选择target的一种花色的牌
+             * @param {Player} player
+             * @param {Player} target
+             */
+            function chooseOneSuitCard(player, target, force = false, limit, str = '请选择一个花色的牌', ai = { bool: false }) {
+                const { promise, resolve } = Promise.withResolvers();
+                const event = _status.event;
+                event.selectedCards = [];
+                event.selectedButtons = [];
+                //对手牌按花色分类
+                let suitCards = Object.groupBy(target.getCards('h'), c => get.suit(c, target));
+                suitCards.heart ??= [];
+                suitCards.diamond ??= [];
+                suitCards.spade ??= [];
+                suitCards.club ??= [];
+                let dialog = (event.dialog = ui.create.dialog());
+                dialog.classList.add('fullheight');
+                event.control_ok = ui.create.control('ok', link => {
+                    _status.imchoosing = false;
+                    event.dialog.close();
+                    event.control_ok?.close();
+                    event.control_cancel?.close();
+                    event._result = {
+                        bool: true,
+                        cards: event.selectedCards,
+                    };
+                    resolve(event._result);
+                    game.resume();
+                });
+                event.control_ok.classList.add('disabled');
+                //如果是非强制的，才创建取消按钮
+                if (!force) {
+                    event.control_cancel = ui.create.control('cancel', link => {
+                        _status.imchoosing = false;
+                        event.dialog.close();
+                        event.control_ok?.close();
+                        event.control_cancel?.close();
+                        event._result = {
+                            bool: false,
+                        };
+                        resolve(event._result);
+                        game.resume();
+                    });
+                }
+                event.switchToAuto = function () {
+                    _status.imchoosing = false;
+                    event.dialog?.close();
+                    event.control_ok?.close();
+                    event.control_cancel?.close();
+                    event._result = ai();
+                    resolve(event._result);
+                    game.resume();
+                };
+                dialog.addNewRow(str);
+                let keys = Object.keys(suitCards).sort((a, b) => {
+                    let arr = ['spade', 'heart', 'club', 'diamond', 'none'];
+                    return arr.indexOf(a) - arr.indexOf(b);
+                });
+                //添加框
+                while (keys.length) {
+                    let key1 = keys.shift();
+                    let cards1 = suitCards[key1];
+                    let key2 = keys.shift();
+                    let cards2 = suitCards[key2];
+                    //点击容器的回调
+                    /**@type {Row_Item_Option['clickItemContainer']} */
+                    const clickItemContainer = function (container, item, allContainer) {
+                        if (!item?.length || item.some(card => !lib.filter.cardDiscardable(card, player, event.name))) return;
+                        if (event.selectedButtons.includes(container)) {
+                            container.classList.remove('selected');
+                            event.selectedButtons.remove(container);
+                            event.selectedCards.removeArray(item);
+                        } else {
+                            if (event.selectedButtons.length >= limit) {
+                                let precontainer = event.selectedButtons[0];
+                                precontainer.classList.remove('selected');
+                                event.selectedButtons.remove(precontainer);
+                                let suit = get.suit(event.selectedCards[0], target),
+                                    cards = target.getCards('h', { suit: suit });
+                                event.selectedCards.removeArray(cards);
+                            }
+                            container.classList.add('selected');
+                            event.selectedButtons.add(container);
+                            event.selectedCards.addArray(item);
+                        }
+                        event.control_ok.classList[event.selectedButtons.length === limit ? 'remove' : 'add']('disabled');
+                    };
+                    //给框加封条，显示xxx牌多少张
+                    function createCustom(suit, count) {
+                        return function (itemContainer) {
+                            function formatStr(str) {
+                                return str.replace(/[♥︎方块︎]/g, '<span style="color: red; ">$&</span>');
+                            }
+                            let div = ui.create.div(itemContainer);
+                            if (count) {
+                                div.innerHTML = formatStr(`${get.translation(suit)}牌${count}张`);
+                            } else {
+                                div.innerHTML = formatStr(`没有${get.translation(suit)}牌`);
+                            }
+                            div.css({
+                                position: 'absolute',
+                                width: '100%',
+                                bottom: '1%',
+                                height: '35%',
+                                background: '#352929bf',
+                                display: 'flex',
+                                justifyContent: 'center',
+                                alignItems: 'center',
+                                fontSize: '1.2em',
+                                zIndex: '2',
+                            });
+                        };
+                    }
+                    //框的样式，不要太宽，高度最小也要100px，防止空框没有高度
+                    /**@type {Row_Item_Option['itemContainerCss']} */
+                    let itemContainerCss = {
+                        border: 'solid #c6b3b3 2px',
+                        minHeight: '100px',
+                    };
+                    if (key2) {
+                        dialog.addNewRow(
+                            {
+                                item: cards1,
+                                ItemNoclick: true, //卡牌不需要被点击
+                                clickItemContainer,
+                                custom: createCustom(key1, cards1.length), //添加封条
+                                itemContainerCss,
+                            },
+                            {
+                                item: cards2,
+                                ItemNoclick: true, //卡牌不需要被点击
+                                clickItemContainer,
+                                custom: createCustom(key2, cards2.length),
+                                itemContainerCss,
+                            }
+                        );
+                    } else {
+                        dialog.addNewRow({
+                            item: cards1,
+                            ItemNoclick: true, //卡牌不需要被点击
+                            clickItemContainer,
+                            custom: createCustom(key1, cards1.length),
+                            itemContainerCss,
+                        });
+                    }
+                }
+                game.pause();
+                dialog.open();
+                _status.imchoosing = true;
+                return promise;
+            }
+            let result2 = await player.chooseTarget('清正：观看一名其他角色的手牌并弃置其中一种花色的所有牌', (card, player, target) => {
+                return target != player && target.countCards('h');
+            }).set('ai', target => {
+                var player = _status.event.player,
+                    att = get.attitude(player, target);
+                if (att >= 0) return 0;
+                return 1 - att / 2 + Math.sqrt(target.countCards('h'));
+            }).forResult();
+            if (!result2.bool) return;
+            let target = result2.targets[0];
+            player.logSkill(event.name, target);
+            let next2, str2 = `清正：弃置${get.translation(target)}一种花色的所有牌`;
+            let ai2 = function () {
+                let list = lib.suits.slice().filter(i => target.hasCard({ suit: i }, 'h'));
+                let getv = cards => cards.map(i => get.value(i)).reduce((p, c) => p + c, 0);
+                return {
+                    bool: true,
+                    cards: target.getCards('h', {
+                        suit: list.sort((a, b) => {
+                            return getv(target.getCards('h', { suit: b })) - getv(target.getCards('h', { suit: a }));
+                        })[0],
+                    }),
+                };
+            };
+            if (event.isMine()) {
+                next2 = chooseOneSuitCard(player, target, true, 1, str2, ai2);
+            } else if (player.isOnline()) {
+                let { promise, resolve } = Promise.withResolvers();
+                player.send(chooseOneSuitCard, player, target, true, 1, str2, ai2);
+                player.wait(result => {
+                    if (result == 'ai') result = ai2();
+                    resolve(result);
+                });
+                next2 = promise;
+            } else next2 = Promise.resolve(ai2());
+            let result3 = await next2;
+            let cards2 = result3.cards.slice().filter(card => lib.filter.canBeDiscarded(card, player, target));
+            if (cards2.length) await target.discard(cards2, 'notBySelf');
+            await target.damage(player);
+        },
+    },
+    zshy_juejin: {//决进：【持恒技||限定技】<li>出牌阶段，你可以令所有角色依次将体力调整至1并获得X点护甲（X为一名角色以此法变化的体力值且你以此法获得的护甲数额外+你的体力上限）。然后你将牌堆、弃牌堆、场上及所有角色手牌中的【闪】、【桃】和【酒】移出游戏且增加如下“向死存魏”的全局技能：当有牌进入弃牌堆后，系统将这些牌中的【闪】、【桃】和【酒】移出游戏。
+        audio: 'ext:诸神寰宇/audio/character:2',
+        persevereSkill: true,
+        enable: 'phaseUse',
+        limited: true,
+        skillAnimation: true,
+        animationColor: 'thunder',
+        filterCard: () => false,
+        selectCard: [-1, -2],
+        filterTarget: true,
+        selectTarget: -1,
+        multiline: true,
+        async contentBefore(event, trigger, player) {
+            //player.setAvatar('zshy_AAZZcaomaoLXXH', 'zshy_AAZZcaomaoLXXH_shadow', false);
+            player.changeSkin({ characterName: 'zshy_AAZZcaomaoLXXH' }, 'zshy_AAZZcaomaoLXXH_shadow');
+            player.awakenSkill(event.skill);
+        },
+        async content(event, trigger, player) {
+            const target = event.target;
+            const delt = target.getHp(true) - 1,
+                num = Math.abs(delt);
+            if (delt != 0) {
+                if (delt > 0) {
+                    const next = target.changeHp(-delt);
+                    next._triggered = null;
+                    await next;
+                } else await target.recover(num);
+            }
+            if (num > 0) await target.changeHujia(num + (player == target ? player.maxHp : 0));
+            else if (player == target) await target.changeHujia(player.maxHp);
+        },
+        async contentAfter(event, trigger, player) {
+            game.addGlobalSkill('zshy_juejin_xiangsicunwei');
+            player.$fullscreenpop('向死存魏！', 'thunder');
+            const cards = ['cardPile', 'discardPile'].map(pos => Array.from(ui[pos].childNodes)).flat();
+            const filter = card => ['shan', 'tao', 'jiu'].includes(card.name);
+            const cardx = cards.filter(filter);
+            if (cardx.length) {
+                await game.cardsGotoSpecial(cardx);
+                game.log(cardx, '被移出了游戏');
+            }
+            for (const target of game.filterPlayer()) {
+                const sishis = target.getCards('hej', filter);
+                if (sishis.length) {
+                    target.$throw(sishis);
+                    game.log(sishis, '被移出了游戏');
+                    await target.lose(sishis, ui.special);
+                }
+            }
+        },
+        ai: {
+            order: 0.1,
+            result: {
+                player(player) {
+                    let eff = 1;
+                    game.countPlayer(current => {
+                        const att = get.attitude(player, current),
+                            num = Math.abs(current.getHp(true) - 1);
+                        const delt = Math.max(0, num + current.hujia - 5);
+                        eff -= att * delt;
+                    });
+                    return eff > 0 ? 1 : 0;
+                },
+            },
+        },
+        subSkill: {
+            xiangsicunwei: {
+                trigger: {
+                    global: ['loseAfter', 'equipAfter', 'loseAsyncAfter', 'cardsDiscardAfter'],
+                },
+                forced: true,
+                silent: true,
+                firstDo: true,
+                filter(event, player) {
+                    const nameList = ['shan', 'tao', 'jiu'];
+                    return event.getd().some(card => {
+                        return nameList.includes(get.name(card, false)) && get.position(card, true) === 'd';
+                    });
+                },
+                async content(event, trigger, player) {
+                    const nameList = ['shan', 'tao', 'jiu'];
+                    const cards = trigger.getd().filter(card => {
+                        return nameList.includes(get.name(card, false)) && get.position(card, true) === 'd';
+                    });
+                    await game.cardsGotoSpecial(cards);
+                    game.log(cards, '被移出了游戏');
+                },
+            },
+        },
+    },
+};
+
+const skill_ydb = {
+    ...袖里乾坤, ...SP组12, ...龙血玄黄,
+};
+
+
+// 语音载体：仅供 audioname2 引用播放（charlotte 不可获得；audio 句数按扩展音频文件实际数量）
+const 语音载体 = {
+    zshy_xiezheng_zshy_AAZZsimazhaoLXXH_shadow: { audio: 'ext:诸神寰宇/audio/character:2', charlotte: true },
+};
+Object.assign(skill_ydb, 语音载体);
 export default skill_ydb;

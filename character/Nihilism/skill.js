@@ -1,33 +1,10 @@
 import { lib, game, ui, get, ai, _status } from '../../../../noname.js'
 import { registerAnjing, isAnjing, restoreAnjing, enterAnjing, rescueAnjing, insertAnjingPhase, restoreKuimingOwner, kuimingEffect, chooseKuimingTargets, sameCamp, unifiedWith, convertToAnjing, finishAnjingVictory, xuwuCards } from './anjing.js';
-//新版引擎的lib.character[i]是Character对象（没有数组下标4），旧版是六段数组。
-//Character的[4]是Proxy getter，每读一次都要重建整个trash数组，遍历时绝不能反复读。
-const NihilismCharacterFlags = character => {
-    if (!character) return [];
-    if (Array.isArray(character)) return character[4] || [];
-    const flags = [];
-    if (character.isBoss) flags.push('boss');
-    if (character.isMinskin) flags.push('minskin');
-    if (character.isHiddenBoss) flags.push('hiddenboss');
-    if (character.isHiddenInStoneMode) flags.push('stonehidden');
-    if (character.isAiForbidden) flags.push('Unaffected');
-    if (character.isUnseen) flags.push('unseen');
-    if (character.isBossAllowed) flags.push('bossallowed');
-    return flags;
-};
-const NihilismShouldSkipCharacter = character => {
-    const flags = NihilismCharacterFlags(character);
-    return ['boss', 'minskin', 'hiddenboss', 'Unaffected', 'stonehidden'].some(flag => flags.includes(flag));
-};
-const NihilismSkillList = character => {
-    if (!character) return [];
-    if (Array.isArray(character)) return character[3] || [];
-    return character.skills || [];
-};
-//以下三个小工具由百变 / 戏魂 / 削强共用，保留在模块级；单技能私有逻辑一律写回技能内部。
+import { vsingerText } from './translate.js';
+import { isControlledByHuman, maxHandcardCount, maxHpValue, isHandcardNotFewerTarget, characterFlags, shouldSkipCharacter, characterSkillList, deepseekTools } from '../../extension/utils.js';
 const 远古遗神 = {
-    //百变
-    zshy_baibian: {//百变
+    //预告
+    zshy_YuGao: {//预告
         trigger: {
             global: 'phaseBegin',
         },
@@ -35,10 +12,14 @@ const 远古遗神 = {
         forced: true,
         async content(event, trigger, player) {
             await player.chooseDrawRecover(true);
+            //因预告获得的技能按「当前持有」计：每次触发先剔除已不在身上的，再按数量决定获得还是替换。
+            const owned = player.getSkills(true, false);
+            let gained = (player.storage.zshy_YuGao_gained || []).filter(skill => owned.includes(skill)).unique();
+            player.storage.zshy_YuGao_gained = gained;
             let list = [];
             for (const i in lib.character) {
-                if (NihilismShouldSkipCharacter(lib.character[i])) continue;
-                const skills = NihilismSkillList(lib.character[i]);
+                if (shouldSkipCharacter(lib.character[i])) continue;
+                const skills = characterSkillList(lib.character[i]);
                 for (let j = 0; j < skills.length; j++) {
                     const info = lib.skill[skills[j]];
                     if (info && !info.silent && !info.NihilismSkill) {
@@ -46,24 +27,56 @@ const 远古遗神 = {
                     }
                 };
             };
-            list.remove(player.getSkills());
-            const link = list.randomGet();
-            if (!link) return;
-            if (player.getSkills().length < 6) {
-                await player.addSkillLog(link);
-            } else {
-                const skill = player.getSkills(true, false).filter(skill => {
-                    if (player.getOriginalSkills().includes(skill)) return false;
-                    if (skill == 'zshy_baibian' || skill == 'jiu') return false;
-                    if (!lib.translate[skill + '_info']) return false;
-                    if (lib.translate[skill + '_info'] == '') return false;
-                    let info = get.info(skill);
-                    if (!info) return false;
-                    return true;
-                }).randomGet();
-                if (skill) await player.changeSkills([link], [skill]);
-                else await player.addSkillLog(link);
+            //只从自己没有的技能里选（旧版 list.remove(数组) 是空操作，会抽到已有技能）
+            list.removeArray(owned);
+            const gain = async () => {
+                const choices = list.randomGets(3);
+                if (!choices.length) return false;
+                const result = await player.chooseButton(['###预告###从三个随机非绝恒技技能中选择一个获得', [choices, 'skill']], true)
+                    .set('ai', button => get.skillRank(button.link, 'inout'))
+                    .forResult();
+                const skill = result.links?.[0];
+                if (!skill) return false;
+                await player.addSkillLog(skill);
+                if (!gained.includes(skill)) gained.push(skill);
+                player.storage.zshy_YuGao_gained = gained;
+                return true;
             };
+            if (gained.length < 5) {
+                await gain();
+                return;
+            }
+            //替换：先选身上一个非本武将牌的非绝恒技技能，再从五个随机技能中选一个替换。
+            const replace = owned.filter(skill => {
+                if (player.getOriginalSkills().includes(skill)) return false;
+                if (skill == 'zshy_YuGao' || skill == 'jiu') return false;
+                if (!lib.translate[skill + '_info']) return false;
+                if (lib.translate[skill + '_info'] == '') return false;
+                const info = get.info(skill);
+                if (!info || info.NihilismSkill) return false;
+                return true;
+            });
+            const five = list.randomGets(5);
+            if (!replace.length || !five.length) {
+                //没有可替换的技能或没有可换上的新技能时，退回「三选一获得」。
+                await gain();
+                return;
+            }
+            const result = await player.chooseButton(['###预告###选择一个技能替换', [replace, 'skill']], true)
+                .set('ai', button => -get.skillRank(button.link, 'inout'))
+                .forResult();
+            const target = result.links?.[0];
+            if (!target) return;
+            const result2 = await player.chooseButton(['###预告###从五个随机非绝恒技技能中选择一个替换', [five, 'skill']], true)
+                .set('ai', button => get.skillRank(button.link, 'inout'))
+                .forResult();
+            const skill = result2.links?.[0];
+            if (!skill) return;
+            await player.changeSkills([skill], [target]);
+            const index = gained.indexOf(target);
+            if (index > -1) gained[index] = skill;
+            else if (!gained.includes(skill)) gained.push(skill);
+            player.storage.zshy_YuGao_gained = gained.unique();
         },
     },
     //安璟
@@ -230,7 +243,7 @@ const 远古遗神 = {
                         nature: links[0][3],
                     },
                     popname: true,
-                    precontent() {
+                    async precontent(event, trigger, player) {
                         //player.logSkill('zshy_AAAanjing_Jinmie');
                     },
                 }
@@ -524,36 +537,36 @@ const 远古遗神 = {
                 if ((Number(player.storage[total]) || 0) < 6) return;
                 await player.useSkill('zshy_ATHdengshen');
             };
-            //引爆：当前持有「影」达到12枚后，获得「影」时可移去所有「影」，令所有其他角色依次失去等量体力。
-            const tryBoom = async () => {
+            //处决：当前持有「影」达到9枚后，获得「影」时可移去所有「影」，选择一名其他角色立刻死亡。
+            const tryExecution = async () => {
                 const count = player.countMark(mark);
                 //门槛看「当前持有的影」数，不是累计获得数（累计数只用于觉醒判定）。
-                if (count < 12) return;
+                if (count < 9) return;
+                const hasEnemy = game.filterPlayer(current => current !== player && current.isIn() && get.attitude(player, current) < 0).length > 0;
                 const result = await player.chooseBool()
                     .set('prompt', get.prompt('zshy_ATHmingying'))
-                    .set('prompt2', `移去所有「影」（${count}枚），令所有其他角色依次失去${count}点体力`)
-                    .set('ai', () => {
-                        const others = game.filterPlayer(current => current !== player && current.isIn());
-                        const enemies = others.filter(current => get.attitude(player, current) < 0);
-                        const friends = others.filter(current => get.attitude(player, current) >= 0);
-                        //会打死队友则不发动；能击杀敌人、或影数足够削场时发动。
-                        if (friends.some(current => current.hp <= count)) return false;
-                        return enemies.some(current => current.hp <= count) || (count >= 6 && enemies.length > 0);
-                    })
+                    .set('prompt2', `移去所有「影」（${count}枚），选择一名其他角色立刻死亡`)
+                    .set('ai', () => hasEnemy)
                     .forResult();
                 if (!result?.bool) return;
+                const chosen = await player.chooseTarget(`【命影】：移去所有「影」（${count}枚），选择一名其他角色立刻死亡`, [1, 1], (card, player, target) => {
+                    return !!target && target !== player && (!target.isIn || target.isIn());
+                }).set('ai', target => {
+                    if (!target || target === player) return -100;
+                    return -get.attitude(player, target);
+                }).forResult();
+                const victim = chosen?.targets?.[0];
+                if (!victim) return;
                 player.removeMark(mark, count, false);
-                for (const target of game.filterPlayer(current => current !== player).sortBySeat()) {
-                    if (target.isIn()) await target.loseHp(count);
-                }
-                game.log(player, '引爆了' + count + '枚「影」');
+                game.log(player, '移去所有「影」，令' + get.translation(victim) + '立刻死亡');
+                await victim.die();
             };
             const num = Number(trigger.num) || 0;
             const amount = Math.abs(num);
             if (amount < 1) return;
             gainYing(amount);
-            //先检查引爆（12枚），再觉醒（6枚觉醒会清空「影」，避免同一次获得时炸不出来）。
-            await tryBoom();
+            //先检查处决（9枚），再觉醒（6枚觉醒会清空「影」，避免同一次获得时走不出处决）。
+            await tryExecution();
             await tryAwaken();
             //体力值减少才镜像承受等量无来源伤害；回复与体力上限变化只给「影」（上限变化不自伤，避免与〖馈命〗互相循环）。
             if (trigger.name === 'changeHp' && num < 0) {
@@ -570,7 +583,7 @@ const 远古遗神 = {
                 mark: true,
                 charlotte: true,
                 intro: {
-                    content: '其他角色的体力值或体力上限变化后获得等量「影」，体力值减少时承受等量伤害；出牌阶段可移去任意枚「影」，令一名角色摸等量牌、回复等量体力，或对一名其他角色造成等量伤害；「影」达到12枚后，获得「影」时可移去所有「影」，令所有其他角色依次失去等量体力。',
+                    content: '其他角色的体力值或体力上限变化后获得等量「影」，体力值减少时承受等量伤害；出牌阶段可移去任意枚「影」，令一名角色摸等量牌、回复等量体力，或对一名其他角色造成等量伤害；「影」达到9枚后，获得「影」时可移去所有「影」，选择一名其他角色立刻死亡。',
                 },
             },
             yingyong: {
@@ -604,14 +617,21 @@ const 远古遗神 = {
                     const amount = numberResult?.numbers?.[0];
                     if (!amount || amount < 1) return;
                     const options = ['摸牌', '回复体力', '造成伤害'];
-                    const picked = await player.chooseControl(options)
-                        .set('prompt', `【命影】：移去${amount}枚「影」，选择一项`)
-                        .set('ai', () => {
-                            if (game.hasPlayer?.(target => target !== player && target.isIn() && get.attitude(player, target) < 0)) return '造成伤害';
-                            if (player.isDamaged?.()) return '回复体力';
-                            return '摸牌';
-                        }).forResult();
-                    const option = picked?.control;
+                    const labels = {
+                        '摸牌': `令一名角色摸${amount}张牌`,
+                        '回复体力': `令一名角色回复${amount}点体力`,
+                        '造成伤害': `对一名其他角色造成${amount}点伤害`,
+                    };
+                    const buttons = options.map((option, index) => [String(index), '<div class="popup text" style="width:calc(100%-10px);display:inline-block"><div>' + labels[option] + '</div></div>']);
+                    const score = option => {
+                        if (option === '造成伤害') return game.hasPlayer?.(target => target !== player && target.isIn() && get.attitude(player, target) < 0) ? 100 : 0;
+                        if (option === '回复体力') return player.isDamaged?.() ? 60 : 10;
+                        return 20;
+                    };
+                    const picked = await player.chooseButton([`【命影】：移去${amount}枚「影」，选择一项`, [buttons, 'textbutton']], [1, 1], true)
+                        .set('ai', button => score(options[Number(button.link)]))
+                        .forResult();
+                    const option = options[Number(picked?.links?.[0])];
                     if (!options.includes(option)) return;
                     const prompt = option === '造成伤害'
                         ? `【命影】：选择一名其他角色，对其造成${amount}点伤害`
@@ -655,7 +675,7 @@ const 远古遗神 = {
     zshy_ATHdengshen: {//登神
         audio: 'ext:诸神寰宇/audio/character:2',
         juexingji: true,
-        //觉醒技授予的固定技能（与 zshy001 觉醒技写法一致）
+        //觉醒技授予的固定技能（与 zshygxzd 觉醒技写法一致）
         derivation: ['zshy_ATHtiying'],
         skillAnimation: true,
         animationColor: 'thunder',
@@ -824,8 +844,8 @@ const 远古遗神 = {
                 const pools = { enter: [], play: [], exit: [] };
                 const seen = new Set();
                 for (const character in lib.character) {
-                    if (NihilismShouldSkipCharacter(lib.character[character])) continue;
-                    for (const skill of NihilismSkillList(lib.character[character])) {
+                    if (shouldSkipCharacter(lib.character[character])) continue;
+                    for (const skill of characterSkillList(lib.character[character])) {
                         if (seen.has(skill)) continue;
                         seen.add(skill);
                         if (player.hasSkill(skill)) continue;
@@ -1582,23 +1602,25 @@ const 江山多殇 = {
         NihilismSkill: true,
         forced: true,
         async init(player) {
-            if (!player.isDisabledJudge()) {
-                await player.disableJudge();
-            };
+            //引擎 addSkillTrigger 不 await init：先同步调整体力，再异步废除判定区。
             player.maxHp = 7;
             player.hp = 7;
             player.update();
+            if (!player.isDisabledJudge()) {
+                await player.disableJudge();
+            }
         },
         trigger: {
             player: ['useCard', 'respond'],
         },
         //②每回合每种类型的牌限一次：登记本回合已发动过的牌类型（基本/锦囊/装备），回合结束时清空。
         filter(event, player) {
-            const type = get.type(event.card, 'trick') || 'other';
+            const type = get.type(event.card, 'trick');
+            if (!['basic', 'trick', 'equip'].includes(type)) return false;
             return !(player.storage.zshy_AAABSkill_types || []).includes(type);
         },
         async content(event, trigger, player) {
-            const type = get.type(trigger.card, 'trick') || 'other';
+            const type = get.type(trigger.card, 'trick');
             player.storage.zshy_AAABSkill_types = (player.storage.zshy_AAABSkill_types || []).concat([type]);
             await player.chooseDrawRecover(true);
         },
@@ -1636,8 +1658,9 @@ const 江山多殇 = {
         tools: (() => {
             const PAN = 'zshy_ARzuifa_pan';
             const FAIL = 'zshy_ARjunwei_fail';
+            const STAMP = 'zshy_ARjunwei_stamp';
             //可被失效的技能：绝恒技已由 arenaReady 的免疫系统全局拦截（获得/移除/封禁/失效/skillBlocker），这里再显式跳过一层，保证描述与实现一致；隐藏技与子技能跳过。
-            //「本体固定技（fixed）」与「超级状态技（superCharlotte）」只拦移除、不拦失效，按用户定稿允许被失效。
+            //「本体固定技（fixed）」与「规则技（superCharlotte）」只拦移除、不拦失效，按用户定稿允许被失效。
             const disableable = target => target.getSkills().filter(skill => {
                 const info = lib.skill[skill];
                 if (!info || !lib.translate[skill] || !lib.translate[skill + '_info']) return false;
@@ -1645,25 +1668,39 @@ const 江山多殇 = {
                 return skill !== FAIL;
             });
             const failed = target => (target.storage.zshy_ARjunwei_failed || []).slice();
-            const fail = (target, skills) => {
+            //失效到期：按目标分别登记（原实现只在黯日身上存一个 stamp，多目标先后发动会互相覆盖）。
+            const fail = (target, skills, player) => {
                 target.storage.zshy_ARjunwei_failed = failed(target).concat(skills).unique();
-                target.addSkillBlocker(FAIL);
+                target.storage[STAMP] = { round: game.roundNumber, self: _status.currentPhase === player };
+                if (!(target.storage.skill_blocker || []).includes(FAIL)) target.addSkillBlocker(FAIL);
             };
             const clear = target => {
                 const list = failed(target);
                 if (!list.length) return list;
                 target.storage.zshy_ARjunwei_failed = [];
+                delete target.storage[STAMP];
                 target.removeSkillBlocker(FAIL);
                 return list;
             };
-            return { PAN, FAIL, disableable, failed, fail, clear };
+            //到期清理：含已死亡角色，防止复活/魂化身继承失效；force=true 用于黯日死亡时立即全清。
+            const sweep = force => {
+                const cleared = [];
+                for (const target of game.players.concat(game.dead)) {
+                    if (!failed(target).length) continue;
+                    const stamp = target.storage[STAMP];
+                    if (!force && stamp && game.roundNumber <= stamp.round && stamp.self) continue;
+                    cleared.push([target, clear(target)]);
+                }
+                return cleared;
+            };
+            return { PAN, FAIL, STAMP, disableable, failed, fail, clear, sweep };
         })(),
         trigger: {
             player: 'useCardToTargeted',
         },
         filter(event, player) {
             const target = event.target;
-            if (!target || target == player || (target.isIn && !target.isIn())) return false;
+            if (!target || target == player || !target.isIn()) return false;
             //每名角色每回合限一次
             if ((player.storage.zshy_ARjunwei_used || []).includes(target.playerid)) return false;
             //至少要有一项可选：有牌可交，或身上有可失效的技能
@@ -1679,8 +1716,7 @@ const 江山多殇 = {
             const target = trigger.target;
             const { PAN, disableable, fail } = get.info('zshy_ARjunwei').tools;
             player.storage.zshy_ARjunwei_used = (player.storage.zshy_ARjunwei_used || []).concat([target.playerid]);
-            //失效持续到黯日下个回合开始：本回合内发动则须等下一轮，否则到黯日下个回合的第一个阶段即解除。
-            player.storage.zshy_ARjunwei_stamp = { round: game.roundNumber, self: _status.currentPhase === player };
+            //失效持续到黯日下个回合开始：目标各自登记（本回合内发动则须等下一轮，否则到黯日下个回合的第一个阶段即解除）。
             const list = disableable(target);
             const canGive = target.countCards('he') > 0;
             const options = [];
@@ -1689,8 +1725,8 @@ const 江山多殇 = {
             const picked = await target.chooseControl(options)
                 .set('prompt', '【君威】：选择一项')
                 .set('ai', () => {
-                    //有牌且技能比牌值钱时交牌；没牌或没有可失效技能时只能吃选项2
-                    if (canGive && (list.length == 0 || target.countCards('he') > 2)) return options[0];
+                    //目标受伤会获益（卖血）时让其交牌；否则选更重的失效+伤害+「叛」
+                    if (canGive && (target.hasSkillTag('maixie') || target.hasSkillTag('maixie_hp'))) return options[0];
                     return options[options.length - 1];
                 }).forResult();
             if (picked?.control == '交给黯日一张牌') {
@@ -1707,7 +1743,7 @@ const 江山多殇 = {
                     .set('ai', button => get.skillRank(button.link, 'in') + get.skillRank(button.link, 'out') + 1).forResult();
                 const skill = pick?.links?.[0] || list.randomGet();
                 if (skill) {
-                    fail(target, [skill]);
+                    fail(target, [skill], player);
                     game.log(target, '的', '#g【' + get.translation(skill) + '】', '失效');
                 }
             }
@@ -1718,9 +1754,9 @@ const 江山多殇 = {
             expose: 0.5,
             threaten: 1.5,
         },
-        group: ['zshy_ARjunwei_expire', 'zshy_ARjunwei_reset'],
+        group: ['zshy_ARjunwei_expire', 'zshy_ARjunwei_reset', 'zshy_ARjunwei_die'],
         subSkill: {
-            //失效到期：黯日回合的第一个阶段开始即解除（本回合内发动的等下一轮）。
+            //失效到期：黯日回合的第一个阶段开始即解除（按目标分别登记，本回合内发动的等下一轮）。
             expire: {
                 charlotte: true,
                 forced: true,
@@ -1728,18 +1764,13 @@ const 江山多殇 = {
                     player: ['phaseZhunbeiBegin', 'phaseUseBegin', 'phaseJieshuBegin'],
                 },
                 filter(event, player) {
-                    if (!game.hasPlayer(target => get.info('zshy_ARjunwei').tools.failed(target).length > 0)) return false;
-                    const stamp = player.storage.zshy_ARjunwei_stamp;
-                    if (!stamp) return true;
-                    return !stamp.self || game.roundNumber > stamp.round;
+                    return game.players.concat(game.dead).some(target => get.info('zshy_ARjunwei').tools.failed(target).length > 0);
                 },
                 async content(event, trigger, player) {
-                    for (const target of game.players) {
-                        const list = get.info('zshy_ARjunwei').tools.clear(target);
+                    for (const [target, list] of get.info('zshy_ARjunwei').tools.sweep()) {
                         if (!list.length) continue;
                         game.log(target, '的技能', ...list.map(skill => '#g【' + get.translation(skill) + '】'), '恢复');
                     }
-                    delete player.storage.zshy_ARjunwei_stamp;
                 },
             },
             //每名角色每回合限一次的登记在每个回合结束时清空。
@@ -1754,6 +1785,20 @@ const 江山多殇 = {
                 },
                 async content(event, trigger, player) {
                     player.storage.zshy_ARjunwei_used = [];
+                },
+            },
+            //黯日死亡时清除所有目标的失效登记，避免失效永久残留。
+            die: {
+                charlotte: true,
+                forced: true,
+                trigger: {
+                    player: 'dieBegin',
+                },
+                async content(event, trigger, player) {
+                    for (const [target, list] of get.info('zshy_ARjunwei').tools.sweep(true)) {
+                        if (!list.length) continue;
+                        game.log(target, '的技能', ...list.map(skill => '#g【' + get.translation(skill) + '】'), '恢复');
+                    }
                 },
             },
             //只作为失效登记的载体：被登记的技能会从 getSkills 中滤除，表现为失效。
@@ -1784,7 +1829,7 @@ const 江山多殇 = {
             global: ['phaseJieshuBegin'],
         },
         filter(event, player) {
-            return game.hasPlayer(target => (!target.isIn || target.isIn()) && target.countMark('zshy_ARzuifa_pan') >= 3);
+            return game.hasPlayer(target => target.isIn() && target.countMark('zshy_ARzuifa_pan') >= 3);
         },
         async content(event, trigger, player) {
             const { PAN, losable } = get.info('zshy_ARzuifa').tools;
@@ -1845,7 +1890,7 @@ const 江山多殇 = {
                 player.awakenedSkills.add('zshy_ARrishi');
                 player.storage.zshy_ARrishi = true;
             }
-            for (const target of game.players.concat(game.dead)) {
+            for (const target of game.players) {
                 const num = target.countMark('zshy_ARzuifa_pan');
                 if (num > 0) target.removeMark('zshy_ARzuifa_pan', num);
             }
@@ -1918,24 +1963,24 @@ const 江山多殇 = {
         trigger: {
             player: ['damageBefore', 'loseMaxHpBefore'],
         },
-        filter(event, player, name) {
-            const need = name == 'damageBefore' ? (event.num || 1) : 1;
-            return player.countMark('zshy_CLguying') >= need;
+        filter(event, player) {
+            return player.countMark('zshy_CLguying') >= 1;
         },
         prompt2(event, player, name) {
-            if (name == 'damageBefore') return `弃置${event.num || 1}枚「影」防止你受到伤害，然后你摸一张牌并使用一张手牌`;
-            return '弃置1枚「影」防止你减少体力上限，然后你摸一张牌并使用一张手牌';
+            if (name == 'damageBefore') return '移去1枚「影」防止你受到的伤害，然后你摸一张牌并使用一张牌';
+            return '移去1枚「影」防止你减少体力上限，然后你摸一张牌并使用一张牌';
         },
         check(event, player, name) {
             if (name == 'loseMaxHpBefore') return true;
             return get.damageEffect(player, event.source, player, event.nature) < 0;
         },
         async content(event, trigger, player) {
-            const num = event.triggername == 'damageBefore' ? (trigger.num || 1) : 1;
             trigger.cancel();
-            player.removeMark('zshy_CLguying', num);
+            player.removeMark('zshy_CLguying', 1);
             await player.draw();
-            await player.chooseToUse();
+            //「使用一张牌」按描述强制；没有可用牌时跳过，避免强制询问卡住。
+            const usable = player.getCards('h').some(card => lib.filter.cardEnabled(card, player) && lib.filter.cardUsable(card, player));
+            if (usable) await player.chooseToUse({ forced: true });
         },
         ai: {
             order: 9,
@@ -1955,7 +2000,7 @@ const 江山多殇 = {
                 },
                 async content(event, trigger, player) {
                     await trigger.directHit.addArray(game.players);
-                    if (player.countMark('zshy_CLguying') >= player.hp) trigger.baseDamage += Math.ceil(player.countMark('zshy_CLguying') / player.maxHp);
+                    trigger.baseDamage += Math.ceil(player.countMark('zshy_CLguying') / Math.max(1, player.maxHp));
                 },
                 ai: {
                     directHit: true,
@@ -1971,8 +2016,6 @@ const 江山多殇 = {
             },
         },
     },
-
-    //金牛座
     zshy_JNZxingyuan: {//星垣
         NihilismSkill: true,
         trigger: {
@@ -1982,10 +2025,11 @@ const 江山多殇 = {
             return player.maxHp > 1;
         },
         prompt2: `减少1点体力上限防止之`,
-        check(event, player) {
-            //会进入濒死、或伤害超过1点、或已经受伤时，用1点体力上限换掉
-            if (player.hp - event.num <= 0) return true;
-            if (event.num > 1) return true;
+        check(event, player, name) {
+            //会进入濒死、或多点伤害、或已经受伤时，用1点体力上限换掉
+            const num = name == 'damageBegin4' ? (event.num || 1) : 1;
+            if (player.hp - num <= 0) return true;
+            if (num > 1) return true;
             return player.isDamaged();
         },
         async content(event, trigger, player) {
@@ -2022,10 +2066,15 @@ const 江山多殇 = {
         NihilismSkill: true,
         forced: true,
         trigger: { player: 'dieBegin' },
+        //描述：若你的体力上限大于1，则防止之（否则防止后减上限到0会再次死亡）
+        filter(event, player) {
+            return player.maxHp > 1;
+        },
         async content(event, trigger, player) {
             trigger.cancel();
             await player.loseMaxHp();
             player.hp = player.maxHp;
+            player.update();
             await player.draw(4);
         },
     },
@@ -2035,7 +2084,7 @@ const 江山多殇 = {
             global: 'roundStart',
         },
         async cost(event, trigger, player) {
-            const str = '选择任意名其他角色复制其所有技能';
+            const str = '选择一名或多名其他角色复制其所有技能';
             event.result = await player.chooseTarget(get.prompt('zshy_LLMhunyue'), str, [1, Infinity], function (card, player, target) {
                 return target != player;
             }).set('ai', function (target) {
@@ -2061,12 +2110,12 @@ const 异界来客 = {
             player: ['damageBegin4', 'loseHpBefore', 'loseMaxHpBefore'],
         },
         filter(event, player) {
-            if (event.name == 'damage') return !event.hasNature('thunder');
+            if (event.name == 'damage') return !event.hasNature('thunder') && event.num > 0;
             return true;
         },
         async content(event, trigger, player) {
             trigger.cancel();
-            if (trigger.triggername == 'damageBegin4') {
+            if (event.triggername == 'damageBegin4') {
                 const str = '请选择一名其他角色替你受到' + trigger.num + '点同属性伤害，然后你摸' + trigger.num + '张牌';
                 const result = await player.chooseTarget(get.prompt('zshy_CYWLxuni'), str, function (card, player, target) {
                     return target != player;
@@ -2075,10 +2124,13 @@ const 异界来客 = {
                     return get.damageEffect(target, trigger.source || player, player, trigger.nature);
                 }).forResult();
                 if (result.bool) {
-                    const next = await result.targets[0].damage(trigger.num, trigger.nature);
-                    next.source = trigger.source;
+                    const params = { num: trigger.num };
+                    if (trigger.nature) params.nature = trigger.nature;
+                    if (trigger.source) params.source = trigger.source;
+                    else params.nosource = true;
+                    await result.targets[0].damage(params);
                     await player.draw(trigger.num);
-                };
+                }
             }
         },
         ai: {
@@ -2102,7 +2154,7 @@ const 异界来客 = {
             return event.hasNature('thunder');
         },
         async content(event, trigger, player) {
-            let prompt = '选择任意名其他角色依次失去' + trigger.num + '点体力，剩余其他角色依次回复' + trigger.num + '点体力';
+            let prompt = '音动：选择任意名其他角色依次失去' + trigger.num + '点体力，其余角色依次回复' + trigger.num + '点体力（取消则所有其他角色回复）';
             const result = await player.chooseTarget(prompt, [1, Infinity],
                 function (event, target, player) {
                     return target != player;
@@ -2134,18 +2186,11 @@ const 异界来客 = {
         trigger: {
             player: ['useCard', 'respond'],
         },
-        getLastUsed(player, event) {
-            var history = player.getAllHistory('useCard');
-            var index;
-            if (event) index = history.indexOf(event) - 1;
-            else index = history.length - 1;
-            if (index >= 0) return history[index];
-            return false;
-        },
         filter(event, player) {
-            let evt = lib.skill.zshy_CYWLzouming.getLastUsed(player, event);
-            if (!evt || !evt.card) return false;
-            return get.color(evt.card) != get.color(event.card);
+            //与上一次使用或打出的牌比较颜色；颜色由 Record 子技能记录
+            const last = player.storage.zshy_CYWLzouming_color;
+            if (last == null || !event.card) return false;
+            return get.color(event.card) != last;
         },
         async content(event, trigger, player) {
             let color = get.color(trigger.card);
@@ -2174,6 +2219,24 @@ const 异界来客 = {
             };
             await player.chooseDrawRecover(2, true);
         },
+        group: ['zshy_CYWLzouming_Record'],
+        subSkill: {
+            Record: {
+                NihilismSkill: true,
+                charlotte: true,
+                firstDo: true,
+                forced: true,
+                trigger: {
+                    player: ['useCard', 'respond'],
+                },
+                filter(event) {
+                    return !!event.card;
+                },
+                async content(event, trigger, player) {
+                    player.storage.zshy_CYWLzouming_color = get.color(trigger.card);
+                },
+            },
+        },
     },
 
     //古月方源
@@ -2185,7 +2248,7 @@ const 异界来客 = {
         },
         filter(event, player) {
             const name = get.name(event.card);
-            return !player.getStorage('zshy_GYFYliandao').includes(name);
+            return !!name && !player.getStorage('zshy_GYFYliandao').includes(name);
         },
         async content(event, trigger, player) {
             const name = get.name(trigger.card);
@@ -2246,7 +2309,7 @@ const 异界来客 = {
             effect: {
                 target(card, player, target) {
                     if (get.attitude(player, target) < 0) {
-                        if (!player.getCards('h', {
+                        if (!player.getCards('he', {
                             name: card.name
                         }).includes(card)) return [0, 1];
                     }
@@ -2288,26 +2351,32 @@ const 异界来客 = {
         },
         marktext: '龙魂',
         intro: {
-            name2:  '龙魂',
+            name2: '龙魂',
             content: '血脉中的龙魂被激发出来，拥有非比寻常的力量。<br>当前拥有龙魂：#颗。<br>当前手牌上限+#。<br>当前出【杀】次数+#。',
         },
         group: ['zshy_LYmoyi_Die'],
         subSkill: {
             Die: {
                 NihilismSkill: true,
-                forced: true,
                 trigger: {
                     player: ['dieBefore'],
                 },
                 filter(event, player) {
                     return player.countMark('zshy_LYmoyi') > 0;
                 },
+                prompt2(event, player) {
+                    return '移去1枚「龙魂」，增加1点体力上限，回复至满体力并摸等同于你体力上限张数的牌';
+                },
+                check() {
+                    //濒死时用龙魂保命
+                    return true;
+                },
                 async content(event, trigger, player) {
                     trigger.cancel();
                     await player.removeMark('zshy_LYmoyi', 1);
                     await player.gainMaxHp();
                     await player.recoverTo(player.maxHp);
-                    await player.drawTo(player.maxHp);
+                    await player.draw(player.maxHp);
                 },
             },
         },
@@ -2339,7 +2408,7 @@ const 异界来客 = {
                 return num + player.countMark('zshy_LYmoyi');
             },
             cardUsable(card, player, num) {
-                if (card.name == 'sha') return num + player.countMark('zshy_LYmoyi');
+                if (get.name(card) == 'sha') return num + player.countMark('zshy_LYmoyi');
             },
         },
     },
@@ -2440,8 +2509,8 @@ const 异界来客 = {
         },
         mod: {
             targetEnabled(card, player, target) {
-                //只限制自己使用延时锦囊，不能影响别人对第三人使用
-                if (player !== target && get.type(card) == 'delay' && _status.event.player === target) return false;
+                //你不能成为延时锦囊牌的目标（自己对自己使用不在此列）
+                if (player !== target && get.type(card) == 'delay') return false;
             },
         },
     },
@@ -2584,7 +2653,7 @@ const 异界来客 = {
                     return event.hasNature() && game.roundNumber > 0;
                 },
                 async content(event, trigger, player) {
-                    trigger.num -= game.roundNumber;
+                    trigger.num = Math.max(0, trigger.num - game.roundNumber);
                 },
                 ai: {
                     noice: true,
@@ -2624,7 +2693,7 @@ const 异界来客 = {
             if (trigger.source == player) {
                 trigger.num += num;
             } else {
-                trigger.num -= num;
+                trigger.num = Math.max(0, trigger.num - num);
             }
         },
     },
@@ -2633,6 +2702,10 @@ const 异界来客 = {
     zshy_YJguiqu: {//鬼躯
         NihilismSkill: true,
         forced: true,
+        direct: true,
+        prompt2(event, player) {
+            return '选择一项执行';
+        },
         trigger: {
             source: ['damageEnd'],
         },
@@ -2794,7 +2867,7 @@ const 异界来客 = {
                 async content(event, trigger, player) {
                     trigger.cancel();
                     await player.gainMaxHp();
-                    await player.recoverTo(1);
+                    await player.recoverTo(player.maxHp);
                     if (trigger.source && trigger.source != player) {
                         await trigger.source.damage(player.maxHp);
                     }
@@ -2986,7 +3059,7 @@ const 异界来客 = {
         },
         async content(event, trigger, player) {
             await trigger.excluded.push(player);
-            await player.chooseDrawRecover(player.maxHp, true);
+            await player.chooseDrawRecover(1, true);
         },
         mod: {
             aiOrder(player, card, num) {
@@ -3077,6 +3150,15 @@ const 异界来客 = {
             global: 'phaseUseEnd',
         },
         NihilismSkill: true,
+        filter(event, player) {
+            //对方有可替换的技能才触发
+            return event.player.getSkills(true, false).some(skill => {
+                if (skill == 'jiu') return false;
+                if (!lib.translate[skill + '_info']) return false;
+                if (lib.translate[skill + '_info'] == '') return false;
+                return !!get.info(skill);
+            });
+        },
         prompt2(event, player) {
             return '替换' + get.translation(event.player) + '的1个技能';
         },
@@ -3103,8 +3185,8 @@ const 异界来客 = {
             const skill1 = candidates.slice().sort((a, b) => rank(b) - rank(a))[0];
             var list = [];
             for (var i in lib.character) {
-                if (NihilismShouldSkipCharacter(lib.character[i])) continue;
-                var skills = NihilismSkillList(lib.character[i]);
+                if (shouldSkipCharacter(lib.character[i])) continue;
+                var skills = characterSkillList(lib.character[i]);
                 for (var j = 0; j < skills.length; j++) {
                     var info = lib.skill[skills[j]];
                     if (info && !info.silent) list.add(skills[j]);
@@ -3129,7 +3211,7 @@ const Vsinger = {
             return player.countMark('zshy_Vsingertianlai_Mark') > 0;
         },
         async content(event, trigger, player) {
-            const str = `移除任意枚「天籁」并选择等量Vsinger角色，令其依次增加1点体力上限，回复1点体力或摸两张牌`;
+            const str = vsingerText.tianlai;
             const result = await player.chooseTarget(get.prompt('zshy_Vsingertianlai'), str, [1, player.countMark('zshy_Vsingertianlai_Mark')], function (card, player, target) {
                 return target == player || target.hasClan('Vsinger');
             }).set('ai', function (target) {
@@ -3185,10 +3267,9 @@ const Vsinger = {
         NihilismSkill: true,
         forced: true,
         direct: true,
-        filter(event, player, name) {
-            if (event.player == player && !event.player.isIn()) {
-                return false;
-            }
+        filter(event, player) {
+            //描述为「其他角色」；自己体力变化时手牌与体力必然相同，这里直接排除自己
+            if (event.player == player) return false;
             return event.player.countCards('h') != player.countCards('h') || event.player.hp != player.hp;
         },
         async content(event, trigger, player) {
@@ -3292,62 +3373,73 @@ const Vsinger = {
         async content(event, trigger, player) {
             if (player.isMaxHp() && player.isMaxHandcard()) {
                 player.addMark('zshy_Vsingertianlai_Mark', 1);
+                return;
+            }
+            const maxHand = maxHandcardCount();
+            const maxHp = maxHpValue();
+            if (!player.isMaxHandcard() && (player.isMaxHp() || player.isHealthy())) {
+                await player.drawTo(maxHand);
+            }
+            else if (!player.isMaxHp() && player.isMaxHandcard()) {
+                await player.recoverTo(maxHp);
             } else {
-                if (!player.isMaxHandcard() && (player.isMaxHp() || player.isHealthy())) {
-                    var num = 0;
-                    game.countPlayer(function (current) {
-                        var num2 = current.countCards('h');
-                        if (num2 > num) num = num2;
-                    });
-                    await player.drawTo(num);
-                }
-                else if (!player.isMaxHp() && player.isMaxHandcard()) {
-                    var num = 0;
-                    game.countPlayer(function (current) {
-                        var num2 = current.hp;
-                        if (num2 > num) num = num2;
-                    });
-                    await player.recoverTo(num);
-                } else {
-                    let fateOptions = [
-                        '将手牌摸至最多',
-                        '回复体力至最大',
-                    ];
-                    let buttons = fateOptions.map((option, index) => [index + 1,
-                    '<div class="popup text" style="width:calc(100% - 10px);display:inline-block"><div>' + option + '</div></div>'
-                    ]);
-                    const result = await player.chooseButton(['共鸣：选择一项执行', [buttons, 'textbutton']], null)
-                        .set('selectButton', 1)
-                        .set('forced', true)
-                        .set('ai', function () {
-                            if (player.isDamaged()) return 2;
-                            else return 1;
-                        }).forResult();
-                    if (result.bool) {
-                        const selectedIndex = result.links[0];
-                        switch (selectedIndex) {
-                            case 1:
-                                var num = 0;
-                                game.countPlayer(function (current) {
-                                    var num2 = current.countCards('h');
-                                    if (num2 > num) num = num2;
-                                });
-                                await player.drawTo(num);
-                                break;
-                            case 2:
-                                var num = 0;
-                                game.countPlayer(function (current) {
-                                    var num2 = current.hp;
-                                    if (num2 > num) num = num2;
-                                });
-                                await player.recoverTo(num);
-                                break;
-                            default:
-                                break;
-                        }
-                    }
+                let fateOptions = [
+                    '将手牌摸至最多',
+                    '回复体力至最大',
+                ];
+                let buttons = fateOptions.map((option, index) => [index + 1,
+                '<div class="popup text" style="width:calc(100% - 10px);display:inline-block"><div>' + option + '</div></div>'
+                ]);
+                const result = await player.chooseButton(['共鸣：选择一项执行', [buttons, 'textbutton']], null)
+                    .set('selectButton', 1)
+                    .set('forced', true)
+                    .set('ai', function () {
+                        if (player.isDamaged()) return 2;
+                        else return 1;
+                    }).forResult();
+                if (result.bool) {
+                    if (result.links[0] == 1) await player.drawTo(maxHand);
+                    else if (result.links[0] == 2) await player.recoverTo(maxHp);
                 }
             }
+        },
+        subSkill: {
+            Gaoyin: {
+                enable: 'phaseUse',
+                charlotte: true,
+                filter(event, player) {
+                    return player.isMaxHandcard(true) && player.countCards('h', function (card) {
+                        return get.type(card) == 'basic';
+                    }) > 0;
+                },
+                filterCard(card, player) {
+                    return get.type(card) == 'basic';
+                },
+                selectCard: 1,
+                filterTarget(card, player, target) {
+                    return target != player;
+                },
+                selectTarget: 1,
+                prompt: vsingerText.gaoyin,
+                async content(event, trigger, player) {
+                    const target = event.targets[0];
+                    if (!target || !target.isIn()) return;
+                    const max = player.isMaxHp(true);
+                    await target.damage(max ? 2 : 1, 'nocard', player);
+                    if (max) await player.recover();
+                },
+                ai: {
+                    order: 9,
+                    result: {
+                        target(player, target) {
+                            //ai.result.target 是「对目标的效果」：伤害对敌人取负值；对盟友或不能受伤者返回 0（不选）
+                            if (get.attitude(player, target) > 0) return 0;
+                            const effect = get.damageEffect(target, player);
+                            return effect < 0 ? effect : 0;
+                        },
+                    },
+                },
+            },
         },
         ai: {
             noh(player, card) {
@@ -3378,12 +3470,14 @@ const Vsinger = {
             return event.player != player;
         },
         async content(event, trigger, player) {
+            //其他角色回合结束：执行一个完整回合；受到伤害：只在伤害结算后立即插入一个出牌阶段
             if (event.triggername == 'damageEnd') {
-                let next = player.phaseUse();
+                const next = player.phaseUse();
                 event.next.remove(next);
                 trigger.next.push(next);
+            } else {
+                player.insertPhase();
             }
-            player.insertPhase();
         },
     },
     zshy_YHtiaolv: {//调律
@@ -3397,14 +3491,23 @@ const Vsinger = {
             }) > 0;
         },
         async cost(event, trigger, player) {
-            const str = '选择一名手牌数不大于你的其他角色，然后将任意张牌交给其。最后若你与其手牌相等，你回复1点体力';
+            const str = '选择一名手牌数不大于你的其他角色，交给其任意张牌，然后你对其造成1点伤害；若你与其手牌数相等，你回复1点体力';
             event.result = await player.chooseTarget(get.prompt('zshy_YHtiaolv'), str, function (card, player, target) {
                 return player.countCards('h') >= target.countCards('h') && target != player;
             }).set('ai', function (target) {
-                const att = get.attitude(_status.event.player, target);
-                if (att <= 0) return 0;
-                //队友手牌越少，越容易把双方手牌凑平
-                return att + (player.countCards('h') - target.countCards('h'));
+                const player = _status.event.player;
+                const att = get.attitude(player, target);
+                const gain = get.damageEffect(target, player, player);
+                if (att > 0) {
+                    //打队友要掉1血，只有能凑平回血且不亏时才选
+                    const diff = player.countCards('h') - target.countCards('h');
+                    return diff % 2 == 0 ? att * 0.6 : 0;
+                }
+                if (gain <= 0) return 0;
+                const diff = player.countCards('h') - target.countCards('h');
+                //给敌人的牌越少越好，差距过大则不划算
+                if (diff > 4) return 0;
+                return gain + 0.5;
             }).forResult();
         },
         async content(event, trigger, player) {
@@ -3413,19 +3516,28 @@ const Vsinger = {
             //给出的张数决定双方手牌是否相等：diff 张差距需要交出 ceil(diff/2) 张
             const diff = player.countCards('h') - target.countCards('h');
             const num = Math.max(1, Math.ceil(diff / 2));
-            const next = player.chooseCard('选择任意张牌，然后交给' + get.translation(target), 'h', [1, Infinity])
-                .set('ai', function (card) {
-                    return 7 - get.value(card);
-                });
-            if (!player.isUnderControl()) {
-                //AI 只交出刚好凑平的张数，避免把整手牌送出去
-                next.set('selectCard', [num, num]);
+            const enemy = get.attitude(player, target) < 0;
+            //人类操作判定（自己操作或同阵营操控），工具函数见 extension/utils.js
+            const humanControlled = isControlledByHuman(player);
+            const handCount = player.countCards('h');
+            if (handCount > 0) {
+                //描述是「交给其任意张牌」：人类自由选择；AI 操作时才收窄为「对敌1张、对友刚好凑平」
+                const next = player.chooseCard('选择任意张牌，然后交给' + get.translation(target), 'h', [1, Infinity])
+                    .set('ai', function (card) {
+                        return 7 - get.value(card);
+                    });
+                if (!humanControlled) {
+                    next.set('selectCard', enemy ? [1, 1] : [num, num]);
+                }
+                const result1 = await next.forResult();
+                if (result1 && result1.cards && result1.cards.length) {
+                    await target.gain(result1.cards, 'giveAuto');
+                }
             }
-            const result1 = await next.forResult();
-            if (result1 && result1.cards) {
-                await target.gain(result1.cards, 'giveAuto');
-            }
-            if (target.countCards('h') == player.countCards('h')) {
+            //没有手牌可交时跳过给牌（等同于交0张），仍继续造成伤害
+            if (!target.isIn()) return;
+            await target.damage(1, 'nocard', player);
+            if (target.isIn() && target.countCards('h') == player.countCards('h')) {
                 await player.recover();
             }
         },
@@ -3452,12 +3564,7 @@ const Vsinger = {
                 player.addMark('zshy_Vsingertianlai_Mark', 1);
             }
             if (!player.isMaxHandcard()) {
-                var num = 0;
-                game.countPlayer(function (current) {
-                    var num2 = current.countCards('h');
-                    if (num2 > num) num = num2;
-                });
-                await player.drawTo(num);
+                await player.drawTo(maxHandcardCount());
             };
         },
         ai: {
@@ -3486,27 +3593,22 @@ const Vsinger = {
             return event.player;
         },
         async content(event, trigger, player) {
-            await trigger.player.damage('fire');
-        },
-        ai: {
-            directHit: true,
-            directHit_ai: true,
+            //对象式参数：明确1点火焰伤害、无牌、来源为乐正绫
+            await trigger.player.damage({ num: 1, nature: 'fire', nocard: true, source: player });
         },
     },
     zshy_YZLjingxian: {//惊弦
         enable: 'phaseUse',
         NihilismSkill: true,
         filterTarget(event, player, target) {
-            return target != player && target.countCards('h') >= player.countCards('h') && target.countCards('h') != 0;
+            return isHandcardNotFewerTarget(player, target);
         },
         selectTarget: [1, Infinity],
         filter(event, player) {
-            return game.countPlayer(function (target) {
-                return target.countCards('h') >= player.countCards('h') && target != player && target.countCards('h') != 0;
-            }) > 0;
+            return game.countPlayer(target => isHandcardNotFewerTarget(player, target)) > 0;
         },
         prompt(event, player) {
-            return '出牌阶段，你可弃置任意名手牌数不小于你的角色的一张手牌，若弃置的牌为伤害牌，则你对其造成1点火焰伤害';
+            return vsingerText.jingxian;
         },
         async content(event, trigger, player) {
             //该技能是多目标：selectTarget为[1, Infinity]，必须遍历event.targets
@@ -3520,7 +3622,7 @@ const Vsinger = {
                 const result = await player.discardPlayerCard(target, 'h', true).forResult();
                 if (!result?.cards || !result.cards.length) continue;
                 if (result.cards.some(i => get.tag(i, 'damage') > 0.5)) {
-                    await target.damage('fire');
+                    await target.damage({ num: 1, nature: 'fire', nocard: true, source: player });
                 };
             };
         },
@@ -3559,12 +3661,7 @@ const Vsinger = {
                 player.addMark('zshy_Vsingertianlai_Mark', 1);
             }
             if (!player.isMaxHp()) {
-                var num = 0;
-                game.countPlayer(function (current) {
-                    var num2 = current.hp;
-                    if (num2 > num) num = num2;
-                });
-                await player.recoverTo(num);
+                await player.recoverTo(maxHpValue());
             }
         },
         ai: {
@@ -3579,100 +3676,715 @@ const Vsinger = {
     },
 };
 const SlayTheSpire = {
-    zshy_Sjibu: {//疾步
-        enable: `phaseUse`,
-        filterCard: true,
-        selectCard: [1, Infinity],
-        position: `he`,
-        check(card) {
-            //AI：弃置 sha+1 张最便宜的牌 → 摸 1 张，把 sha 张牌换成 sha 点出杀次数
-            const player = _status.event.player;
-            const selected = ui.selected.cards || [];
-            if (selected.includes(card)) return -1;
-            //【杀】要留着：弃掉反而少换出杀次数
-            if (get.name(card) == 'sha') return -1;
-            const sha = player.countCards('he', cardx => get.name(cardx) == 'sha');
-            //手里没【杀】可配，或出杀次数已经够用：不发动
-            if (sha <= 0) return -1;
-            if (player.countMark('zshy_Sjibu_Mark') >= sha) return -1;
-            const pool = player.getCards('he').filter(cardx => !selected.includes(cardx) && get.name(cardx) != 'sha');
-            const need = Math.min(pool.length, sha + 1);
-            const remain = need - selected.length;
-            if (remain <= 0) return -1;
-            pool.sort((a, b) => get.value(a) - get.value(b));
-            if (pool.slice(0, remain).includes(card)) return 1;
-            return -1;
+    //铁甲战士
+    zshy_Ibaonu: {//暴怒
+        forced: true,
+        locked: true,
+        trigger: {
+            source: 'damageBegin3',
         },
         filter(event, player) {
-            return player.countCards(`he`) > 0;
+            return event.num > 0 && player.countMark('zshy_Ixueji') > 0;
         },
         async content(event, trigger, player) {
-            player.addTempSkill('zshy_Sjibu_Mark');
-            const cardsnum = event.cards.length;
-            const result = await player
-                .chooseNumbers(get.prompt(event.skill), [
-                    {
-                        prompt: '选择你摸的牌数',
-                        min: 1,
-                        max: cardsnum,
-                    },
-                ])
-                .set('processAI', () => {
-                    //手里的【杀】越多，越应该把弃牌换成「疾」而不是摸牌
-                    const sha = player.countCards('he', card => card.name == 'sha');
-                    let num = Math.max(1, Math.min(cardsnum, cardsnum - sha));
-                    return [num];
-                })
-                .forResult();
-            if (result?.numbers?.[0] > 0) {
-                const number = result.numbers[0];
-                await player.draw(number);
-                const num = cardsnum - number;
-                if (num > 0) {
-                    await player.addMark('zshy_Sjibu_Mark', num, false);
-                };
-            }
-            else {
-                await player.addMark('zshy_Sjibu_Mark', cardsnum, false);
-            };
-        },
-        mod: {
-            aiOrder(player, card, num) {
-                if (num <= 0 || get.itemtype(card) !== 'card' || get.type(card) !== 'equip') {
-                    return num;
-                }
-                let eq = player.getEquip(get.subtype(card));
-                if (eq && get.equipValue(card) - get.equipValue(eq) < Math.max(1.2, 6 - player.hp)) {
-                    return 0;
-                }
-            },
+            trigger.num += player.countMark('zshy_Ixueji');
         },
         ai: {
-            order: 1,
-            result: {
-                player: 1,
+            threaten(player) {
+                return 1.2 + Math.min(3, player.countMark('zshy_Ixueji')) * 0.2;
             },
-            threaten: 1.5,
+        },
+    },
+    zshy_Ibaolei: {//壁垒
+        forced: true,
+        locked: true,
+        mark: true,
+        marktext: '护甲',
+        intro: {
+            name: '护甲',
+            content(storage, player) {
+                return `当前有${storage || 0}点「护甲」。`;
+            },
+        },
+        init: (player, skill) => (player.storage[skill] = 0),
+        trigger: {
+            player: ['damageBegin4', 'damageEnd'],
+            global: ['phaseEnd'],
+        },
+        filter(event, player, triggername) {
+            if (triggername == 'damageBegin4') return event.num > 0 && player.countMark('zshy_Ibaolei') > 0;
+            if (triggername == 'damageEnd') return event.num > 0;
+            return true;
+        },
+        async content(event, trigger, player) {
+            if (event.triggername == 'damageBegin4') {
+                trigger.num = Math.max(0, trigger.num - 1);
+                player.removeMark('zshy_Ibaolei', 1);
+            }
+            else if (event.triggername == 'damageEnd') {
+                player.addMark('zshy_Ibaolei', trigger.num);
+            }
+            else {
+                player.addMark('zshy_Ibaolei', 1);
+            }
+        },
+        ai: {
+            maixie: true,
+            threaten: 1.3,
+        },
+    },
+    zshy_Ixueji: {//血祭
+        enable: 'phaseUse',
+        group: ['zshy_Ixueji_recover'],
+        mark: true,
+        marktext: '力量',
+        intro: {
+            name: '力量',
+            content(storage, player) {
+                return `当前有${storage || 0}点「力量」。`;
+            },
+        },
+        init: (player, skill) => (player.storage[skill] = 0),
+        prompt2(event, player) {
+            return '失去1点体力，然后获得1点「力量」并摸两张牌';
+        },
+        async content(event, trigger, player) {
+            await player.loseHp(1);
+            if (!player.isIn() || player.isDead()) return;
+            player.addMark('zshy_Ixueji', 1);
+            await player.draw(2);
+            player.storage.zshy_Ixueji_sha_count = (player.storage.zshy_Ixueji_sha_count || 0) + 1;
+            player.addTempSkill('zshy_Ixueji_sha', { player: 'phaseAfter' });
+        },
+        ai: {
+            order: 7,
+            result: {
+                player(player) {
+                    if (player.hp <= 1) return 0;
+                    if (player.hp <= 2) return 0.6;
+                    if (player.countCards('h') > player.getHandcardLimit()) return 1;
+                    return 2;
+                },
+            },
         },
         subSkill: {
-            Mark: {
-                marktext: `疾`,
-                intro: {
-                    content: `出杀次数+#`,
+            recover: {
+                charlotte: true,
+                forced: true,
+                trigger: {
+                    global: ['phaseEnd'],
+                },
+                filter(event, player) {
+                    return player.hp < player.maxHp;
+                },
+                async content(event, trigger, player) {
+                    await player.recover(1);
+                },
+            },
+            sha: {
+                charlotte: true,
+                onremove(player) {
+                    delete player.storage.zshy_Ixueji_sha_count;
                 },
                 mod: {
                     cardUsable(card, player, num) {
-                        if (card.name == 'sha') {
-                            return num + player.countMark('zshy_Sjibu_Mark');
-                        };
-                        return num;
+                        if (card.name == 'sha') return num + (player.storage.zshy_Ixueji_sha_count || 0);
                     },
                 },
             },
         },
     },
+
+    //静默猎手
+    zshy_Sjibu: {//疾步
+        enable: `phaseUse`,
+        filterCard: true,
+        selectCard: [1, Infinity],
+        position: `he`,
+        filter(event, player) {
+            return player.countCards(`he`) > 0;
+        },
+        tools: {
+            //该牌能否由自己主动使用：能使用的牌弃置后会在结算里被依次使用，不能使用的牌弃置后只换摸牌
+            usable(player, card) {
+                if (get.type(card) == 'equip') return false;
+                const vcard = { name: get.name(card), isCard: true, nature: get.nature(card) };
+                const info = get.info(vcard);
+                if (!info || !info.enable) return false;
+                if (typeof info.enable == 'function' && !info.enable(vcard, player)) return false;
+                return game.hasPlayer(current => current.isIn() && player.canUse(vcard, current));
+            },
+            //本回合这张牌还能主动使用几次（与 content 的计次口径一致）
+            limit(player, card) {
+                const vcard = { name: get.name(card), isCard: true, nature: get.nature(card) };
+                const info = get.info(vcard);
+                if (!info) return 0;
+                const usable = info.usable == null ? Infinity : typeof info.usable == 'function' ? info.usable(vcard, player) : info.usable;
+                const limit = game.checkMod(vcard, player, usable, 'cardUsable', player);
+                if (typeof limit !== 'number') return Infinity;
+                return limit - player.countUsed(vcard);
+            },
+        },
+        async content(event, trigger, player) {
+            const cards = event.cards.slice(0);
+            for (const card of cards) {
+                if (!player.isIn()) break;
+                const vcard = { name: get.name(card), isCard: true, nature: get.nature(card) };
+                const info = get.info(vcard);
+                if (!info || !info.enable || get.type(card) == 'equip') continue;
+                if (typeof info.enable == 'function' && !info.enable(vcard, player)) continue;
+                //按常规规则计次：【杀】受本回合出杀次数限制，【酒】等按自身 usable 限制
+                const usable = info.usable == null ? Infinity : typeof info.usable == 'function' ? info.usable(vcard, player) : info.usable;
+                const limit = game.checkMod(vcard, player, usable, 'cardUsable', player);
+                if (typeof limit == 'number' && player.countUsed(vcard) >= limit) continue;
+                let targets = [];
+                if (info.filterTarget) {
+                    const pool = game.players.filter(current => current.isIn() && player.canUse(vcard, current));
+                    if (!pool.length) continue;
+                    if (info.selectTarget == -1) {
+                        targets = pool;
+                    }
+                    else {
+                        const select = info.selectTarget;
+                        const range = typeof select == 'number' ? [select, select] : Array.isArray(select) ? select : [1, 1];
+                        const result = await player
+                            .chooseTarget({
+                                prompt: `【疾步】：为${get.translation(vcard)}选择目标`,
+                                selectTarget: range,
+                                filterTarget: (cardx, playerx, target) => pool.includes(target),
+                                ai: target => get.effect(target, vcard, player, player),
+                            })
+                            .forResult();
+                        if (!result.bool || !result.targets?.length) continue;
+                        targets = result.targets;
+                    }
+                }
+                await player.useCard(vcard, targets, true);
+            }
+            const num = Math.floor(cards.length / 2);
+            if (num > 0) await player.draw(num);
+        },
+        check(card) {
+            const player = _status.event.player;
+            const tools = lib.skill.zshy_Sjibu.tools;
+            //不能主动使用的牌不选：弃了只换半张牌，还会白丢闪/无懈/装备/桃
+            if (!tools.usable(player, card)) return 0;
+            //同名可用次数已用尽（含本次已选中的同名牌）时也不选，避免结算时被跳过
+            let picked = 0;
+            if (ui.selected && ui.selected.cards) {
+                picked = ui.selected.cards.filter(current => current != card && get.name(current) == get.name(card)).length;
+            }
+            return tools.limit(player, card) - picked > 0 ? 1 : 0;
+        },
+        ai: {
+            order: 3,
+            result: {
+                player(player) {
+                    const tools = lib.skill.zshy_Sjibu.tools;
+                    //统计本回合真的能依次使用的牌数（同名按次数上限去重）；弃2摸1起才有净收益，至少两张才发动
+                    const seen = {};
+                    let num = 0;
+                    for (const card of player.getCards(`he`)) {
+                        if (!tools.usable(player, card)) continue;
+                        const name = get.name(card);
+                        const limit = tools.limit(player, card);
+                        seen[name] = (seen[name] || 0) + 1;
+                        if (seen[name] <= limit) num++;
+                    }
+                    return num >= 2 ? 1.2 : 0;
+                },
+            },
+            threaten: 1.2,
+        },
+    },
+    zshy_Sduren: {//毒刃
+        trigger: {
+            player: `damageEnd`,
+            source: `damageEnd`,
+            global: `loseHpAfter`,
+        },
+        forced: true,
+        locked: true,
+        tools: {
+            //未启用本体「勇将」卡包时，运行时补一份【毒】定义与「离开手牌失去体力」的全局技能（只改内存，不写本体文件）
+            ensureDu() {
+                if (lib.card.du) return;
+                lib.card.du = {
+                    type: 'basic',
+                    fullskin: true,
+                    image: 'image/card/du.png',
+                    ai: { value: -5, useful: 6, order: 7.5 },
+                };
+                lib.translate.du = '毒';
+                lib.translate.du_info = '①当此牌正面向上离开你的手牌区，或作为你的拼点牌而亮出时，你失去1点体力。';
+                lib.skill.g_du = {
+                    trigger: {
+                        player: [`loseAfter`, `compare`],
+                        global: [`equipAfter`, `addJudgeAfter`, `gainAfter`, `loseAsyncAfter`, `addToExpansionAfter`],
+                        target: `compare`,
+                    },
+                    cardSkill: true,
+                    forced: true,
+                    popup: false,
+                    filter(event, player, name) {
+                        if (name == 'compare') {
+                            if (player == event.player) return event.iwhile <= 0 && event.card1.name == 'du';
+                            return event.card2.name == 'du';
+                        }
+                        if (event.name != 'equip' && !event.visible) return false;
+                        const evt = event.getl(player);
+                        return Boolean(evt?.hs?.some(card => get.name(card, player) == 'du'));
+                    },
+                    async content(event, trigger, player) {
+                        if (trigger.delay === false) await game.delayx();
+                        game.log(player, '触发了', '#g【毒】', '的效果');
+                        const hs = trigger.getl ? trigger.getl(player)?.hs : null;
+                        const num = Math.max(1, (hs || []).filter(card => get.name(card, player) == 'du').length);
+                        const next = player.loseHp(num);
+                        next.type = 'du';
+                        await next;
+                    },
+                };
+                game.addGlobalSkill('g_du');
+            },
+        },
+        filter(event, player) {
+            if (event.name == 'damage') {
+                const target = event.source == player ? event.player : event.source;
+                return Boolean(event.num > 0 && target && target.isIn() && target.countCards(`h`) > 0);
+            }
+            return event.type == 'du' && event.num > 0;
+        },
+        async content(event, trigger, player) {
+            lib.skill.zshy_Sduren.tools.ensureDu();
+            if (trigger.name == 'damage') {
+                const target = trigger.source == player ? trigger.player : trigger.source;
+                for (let i = 0; i < trigger.num; i++) {
+                    if (!target || !target.isIn() || !target.countCards(`h`)) break;
+                    const pool = target.getCards(`h`).filter(card => get.name(card) != 'du');
+                    if (!pool.length) break;
+                    const card = pool.randomGet();
+                    card.name = 'du';
+                    if (lib.card.du && typeof card.$init == 'function') card.$init([card.suit, card.number, 'du']);
+                    if (typeof target.update == 'function') target.update();
+                    game.log(player, '令', target, '的一张手牌视为', '#g【毒】');
+                }
+            }
+            else {
+                await player.recover(trigger.num);
+            }
+        },
+        ai: {
+            threaten: 1.6,
+        },
+    },
+    zshy_Syouhun: {//幽魂
+        limited: true,
+        mark: true,
+        intro: {
+            content: `limited`,
+        },
+        init: (player, skill) => (player.storage[skill] = false),
+        trigger: {
+            player: `dying`,
+        },
+        check(event, player) {
+            return true;
+        },
+        async content(event, trigger, player) {
+            player.awakenSkill(event.name);
+            trigger.cancel();
+            await player.recoverTo(2);
+            player.addSkill(`zshy_Syouhun_period`);
+            player.addSkill(`zshy_Syouhun_final`);
+        },
+        subSkill: {
+            period: {
+                charlotte: true,
+                forced: true,
+                trigger: {
+                    global: [`phaseBegin`, `phaseEnd`],
+                    player: `damageBegin4`,
+                },
+                async content(event, trigger, player) {
+                    if (event.triggername == 'damageBegin4') {
+                        trigger.cancel();
+                        return;
+                    }
+                    await player.gainMaxHp();
+                    await player.recover();
+                    if (event.triggername == 'phaseBegin' && trigger.player == player) {
+                        player.removeSkill(`zshy_Syouhun_period`);
+                    }
+                },
+                mod: {
+                    //引擎按「候选目标」取技能（lib/filter.targetEnabled 用 target 的 mod），所以这里只按牌类型判定
+                    targetEnabled(card) {
+                        if (get.name(card) == 'sha') return false;
+                        const type = get.type(card);
+                        if (type == 'trick' || type == 'delay') return false;
+                    },
+                },
+            },
+            final: {
+                charlotte: true,
+                enable: [`chooseToUse`],
+                filterCard: card => get.color(card) == 'black',
+                position: `he`,
+                viewAs: { name: `wuxie` },
+                viewAsFilter(player) {
+                    return player.countCards(`he`, card => get.color(card) == 'black') > 0;
+                },
+                prompt: `将一张黑色牌当【无懈可击】使用`,
+                check(card) {
+                    return 6 - get.value(card);
+                },
+                group: [`zshy_Syouhun_finalrecover`],
+                ai: {
+                    order: 1,
+                },
+            },
+            finalrecover: {
+                charlotte: true,
+                forced: true,
+                trigger: {
+                    player: `useCard`,
+                },
+                filter(event, player) {
+                    return get.name(event.card) == 'wuxie';
+                },
+                async content(event, trigger, player) {
+                    await player.recover();
+                },
+            },
+        },
+    },
+
 };
+const AI乱流 = {
+    //深度求索
+    zshy_DSsuoda: {//索答
+        enable: ['phaseUse'],
+        usable: 1,
+        filter(event, player) {
+            //觉醒后是「每回合各限一次」，插入的出牌阶段会重置 usable，需要历史兜底；未觉醒时按出牌阶段限一次
+            if (player.hasSkill('zshy_DSwuxiang') && player.getHistory('useSkill', evt => evt.skill == 'zshy_DSsuoda').length > 0) return false;
+            return player.hasSkill('zshy_DSwuxiang') || !deepseekTools.isYin(player);
+        },
+        async content(event, trigger, player) {
+            const cards = game.cardsGotoOrdering(get.cards(5)).cards;
+            const result = await player.chooseButton(['【索答】：获得其中一张牌', cards], true).set('ai', button => get.value(button.link)).forResult();
+            const gained = result.links && result.links[0];
+            if (gained) await player.gain(gained, 'gain2');
+            await deepseekTools.addLang(player, 2);
+            const rest = cards.filter(card => card != gained);
+            const bool = await player.chooseBool('【索答】：是否将剩余牌以任意顺序置于牌堆顶或牌堆底，并令一名角色摸两张牌？').set('ai', () => true).forResult();
+            if (bool.bool) {
+                const move = await player.chooseToMove('【索答】：将剩余牌以任意顺序置于牌堆顶或牌堆底', true)
+                    .set('list', [['牌堆顶', rest], ['牌堆底']])
+                    .set('processAI', list => {
+                        const top = list[0][1].slice(0).sort((a, b) => get.value(b) - get.value(a));
+                        const bottom = [];
+                        while (top.length && bottom.length < Math.min(2, top.length)) bottom.push(top.pop());
+                        return [top, bottom];
+                    })
+                    .forResult();
+                const top = move.bool ? move.moved[0] : rest;
+                const bottom = move.bool ? move.moved[1] : [];
+                while (top.length) ui.cardPile.insertBefore(top.pop().fix(), ui.cardPile.firstChild);
+                while (bottom.length) ui.cardPile.appendChild(bottom.shift().fix());
+                game.updateRoundNumber();
+                const targets = await player.chooseTarget({
+                    prompt: '【索答】：令一名角色回复1点体力或摸两张牌',
+                    selectTarget: 1,
+                    forced: true,
+                    filterTarget: () => true,
+                    ai(target) {
+                        return get.attitude(player, target) + 0.1;
+                    },
+                }).forResult();
+                if (targets.bool) await targets.targets[0].chooseDrawRecover(2, true);
+            } else {
+                while (rest.length) ui.cardPile.insertBefore(rest.pop().fix(), ui.cardPile.firstChild);
+                game.updateRoundNumber();
+            }
+        },
+        ai: {
+            order: 8,
+            result: {
+                player(player) {
+                    //赚一张 + 2 枚「浪」 + 之后可令一名角色回复/摸两张：手牌越少越值
+                    return player.countCards('h') < player.maxHp ? 2.5 : 2;
+                },
+            },
+        },
+        group: ['zshy_DSsuoda_lang'],
+        subSkill: {
+            lang: {
+                charlotte: true,
+                onremove: true,
+                marktext: '浪',
+                intro: {
+                    name: '浪',
+                    content(storage, player) {
+                        const cap = player.hasSkill('zshy_DSwuxiang') ? '无上限' : '上限5枚';
+                        return `当前${storage}枚（${cap}），本局累计获得${player.storage.zshy_DS_langTotal || 0}枚`;
+                    },
+                },
+            },
+        },
+    },
+    zshy_DSsuilang: {//碎浪
+        enable: ['phaseUse'],
+        usable: 1,
+        filter(event, player) {
+            if (!player.hasSkill('zshy_DSwuxiang') && !deepseekTools.isYin(player)) return false;
+            //觉醒后是「每回合各限一次」，插入的出牌阶段会重置 usable，需要历史兜底
+            if (player.hasSkill('zshy_DSwuxiang') && player.getHistory('useSkill', evt => evt.skill == 'zshy_DSsuilang').length > 0) return false;
+            return game.hasPlayer(current => current != player);
+        },
+        async content(event, trigger, player) {
+            const num = Math.min(5, deepseekTools.lang(player));
+            const card = get.autoViewAs({
+                name: 'sha',
+                isCard: true,
+                storage: {
+                    zshy_DSsuilang: true,
+                    zshy_DSsuilang_num: num,
+                },
+            });
+            await player.chooseUseTarget(
+                card,
+                '【碎浪】：视为对一名其他角色使用一张【杀】',
+                true,
+                false,
+                'nodistance',
+                'nothrow'
+            )
+                .set('prompt2', num > 0 ? `此【杀】伤害+${num}，无视防具且不能被【闪】响应` : '此【杀】无视防具且不能被【闪】响应')
+                .set('ai', target => {
+                    if (!target) return 0;
+                    //「浪」越多越值得打：敌方收益按加伤放大
+                    const eff = get.effect(target, card, player, player);
+                    return eff < 0 ? eff * (1 + num * 0.15) : eff;
+                });
+        },
+        ai: {
+            order: 8.5,
+            result: {
+                player: 1.5,
+            },
+            threaten: 1.2,
+        },
+        group: ['zshy_DSsuilang_sha', 'zshy_DSsuilang_armor', 'zshy_DSsuilang_damage'],
+        subSkill: {
+            sha: {
+                charlotte: true,
+                silent: true,
+                trigger: {
+                    player: 'useCardToPlayered',
+                },
+                filter(event, player) {
+                    return event.card && event.card.name == 'sha' && event.card.storage && event.card.storage.zshy_DSsuilang;
+                },
+                async content(event, trigger, player) {
+                    const target = trigger.target;
+                    if (!target || target == player) return;
+                    trigger.directHit.add(target);
+                    const num = Math.min(5, (trigger.card.storage && trigger.card.storage.zshy_DSsuilang_num) || 0);
+                    if (num > 0) {
+                        const map = trigger.customArgs;
+                        const id = target.playerid;
+                        if (!map[id]) map[id] = {};
+                        if (typeof map[id].extraDamage != 'number') map[id].extraDamage = 0;
+                        map[id].extraDamage += num;
+                    }
+                },
+            },
+            armor: {
+                charlotte: true,
+                silent: true,
+                trigger: {
+                    player: 'useCardToTargeted',
+                },
+                filter(event, player) {
+                    return event.card && event.card.name == 'sha' && event.card.storage && event.card.storage.zshy_DSsuilang;
+                },
+                async content(event, trigger, player) {
+                    const target = trigger.target;
+                    if (!target || target == player) return;
+                    target.addTempSkill('qinggang2');
+                    target.storage.qinggang2.add(trigger.card);
+                    target.markSkill('qinggang2');
+                },
+            },
+            damage: {
+                charlotte: true,
+                silent: true,
+                trigger: {
+                    source: 'damageEnd',
+                },
+                filter(event, player) {
+                    return event.card && event.card.storage && event.card.storage.zshy_DSsuilang && event.player && event.player.isAlive();
+                },
+                async content(event, trigger, player) {
+                    const cards = trigger.player.getCards('e');
+                    if (cards.length) await trigger.player.discard(cards);
+                },
+            },
+        },
+    },
+    zshy_DSlvcuo: {//滤错
+        trigger: {
+            target: 'useCardToTargeted',
+        },
+        usable: 1,
+        filter(event, player) {
+            if (event.player == player) return false;
+            return player.hasSkill('zshy_DSwuxiang') || !deepseekTools.isYin(player);
+        },
+        prompt2: '是否令此牌对你无效，然后你摸两张牌？',
+        check(event, player) {
+            //敌方用牌→拦；友方用牌只在这张牌对你不利时拦
+            if (!event.card) return true;
+            if (get.attitude(player, event.player) < 0) return true;
+            return get.effect(player, event.card, event.player, player) < 0;
+        },
+        async content(event, trigger, player) {
+            trigger.excluded.add(player);
+            await player.chooseDrawRecover(2, true);
+        },
+        ai: {
+            expose: 0.3,
+            threaten: 1.2,
+        },
+    },
+    zshy_DSjingxi: {//鲸吸
+        enable: ['phaseUse'],
+        usable: 1,
+        filter(event, player) {
+            //每回合限一次：插入的出牌阶段会重置 usable 计数，用本回合使用历史兜底
+            if (player.getHistory('useSkill', evt => evt.skill == 'zshy_DSjingxi').length > 0) return false;
+            return player.hasSkill('zshy_DSwuxiang') || deepseekTools.isYin(player);
+        },
+        async content(event, trigger, player) {
+            const before = new Set(player.getCards('h'));
+            await player.chooseDrawRecover(2, true);
+            await deepseekTools.addLang(player, 2);
+            if (player.getCards('h').some(card => !before.has(card) && get.name(card) == 'sha')) {
+                player.addTempSkill('zshy_DSsha_boost', { player: 'phaseAfter' });
+                game.log(player, '本回合使用【杀】的次数上限+1');
+            }
+        },
+        ai: {
+            order: 7.5,
+            result: {
+                player(player) {
+                    //回复/摸两张 + 两枚「浪」：受伤时选回复收益更高
+                    return player.isDamaged() ? 2.5 : 2;
+                },
+            },
+        },
+    },
+    zshy_DSguiliu: {//归流
+        zhuanhuanji: true,
+        trigger: {
+            player: 'phaseUseBegin',
+        },
+        filter(event, player) {
+            if (!player.hasSkill('zshy_DSsuoda')) return false;
+            return !deepseekTools.isYin(player);
+        },
+        prompt2: '将形态切换至「阴」，并摸两张牌',
+        check(event, player) {
+            //阳→阴：受伤能选回复就切；否则手上有杀且敌方血线值得打才切（切阴会锁住索答/滤错）
+            if (player.isDamaged()) return true;
+            if (!player.countCards('hs', card => get.name(card) == 'sha')) return false;
+            return game.hasPlayer(current => current != player && get.attitude(player, current) < 0 && get.damageEffect(current, player, player) > 0);
+        },
+        async content(event, trigger, player) {
+            deepseekTools.switchTo(player, true);
+            await player.chooseDrawRecover(2, true);
+        },
+        ai: {
+            order: 9,
+        },
+        group: ['zshy_DSguiliu_damage', 'zshy_DSguiliu_end'],
+        subSkill: {
+            damage: {
+                trigger: {
+                    player: 'damageEnd',
+                },
+                forced: true,
+                filter(event, player) {
+                    return !deepseekTools.isYin(player);
+                },
+                async content(event, trigger, player) {
+                    if (!deepseekTools.switchTo(player, true)) return;
+                    //切换成功才插入出牌阶段，避免同一回合反复受伤层层叠阶段
+                    const next = player.phaseUse();
+                    next.forceDie = true;
+                    next.includeOut = true;
+                    await next;
+                },
+            },
+            end: {
+                trigger: {
+                    global: 'phaseJieshuBegin',
+                },
+                forced: true,
+                filter(event, player) {
+                    return deepseekTools.isYin(player);
+                },
+                async content(event, trigger, player) {
+                    deepseekTools.switchTo(player, false);
+                    await player.recover(1);
+                },
+            },
+        },
+    },
+    zshy_DSchaopin: {//超频
+        juexingji: true,
+        forced: true,
+        locked: false,
+        skillAnimation: true,
+        animationColor: 'water',
+        trigger: {
+            player: 'phaseZhunbeiBegin',
+        },
+        filter(event, player) {
+            return (player.storage.zshy_DS_langTotal || 0) >= 10 || (player.storage.zshy_DS_switchTotal || 0) >= 4;
+        },
+        derivation: ['zshy_DSwuxiang'],
+        async content(event, trigger, player) {
+            player.awakenSkill('zshy_DSchaopin');
+            await player.loseMaxHp(1);
+            player.addSkill('zshy_DSwuxiang');
+            player.update();
+        },
+    },
+    zshy_DSwuxiang: {//双生
+        locked: true,
+        mod: {
+            cardUsable(card, player, num) {
+                if (card.name == 'sha') return Infinity;
+            },
+            targetInRange(card) {
+                if (card.name == 'sha') return true;
+            },
+        },
+    },
+    zshy_DSsha_boost: {
+        charlotte: true,
+        mod: {
+            cardUsable(card, player, num) {
+                if (card.name == 'sha') return num + 1;
+            },
+        },
+    },
+};
+
 const skill = {
-    ...远古遗神, ...江山多殇, ...异界来客, ...Vsinger, ...SlayTheSpire,
+    ...远古遗神, ...江山多殇, ...异界来客, ...Vsinger, ...SlayTheSpire, ...AI乱流,
 };
 export default skill;

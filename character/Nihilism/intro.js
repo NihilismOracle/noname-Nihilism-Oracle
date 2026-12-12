@@ -28,11 +28,16 @@ export const Vsinger = {
     zshy_AAADyuezhenglongya: '<li>乐正龙牙（Yuezheng Longya）是基于语音合成软件VOCALOID系列制作的男性虚拟歌手，初稿由ayaya设计、正式人设由ideolo设计，声源由阿杰提供。现隶属于上海禾念信息科技有限公司。<li>乐正龙牙是第一位中文VOCALOID男性虚拟歌手。2012年3月22日，形象对外公布。2015年7月30日，乐正龙牙的VOCALOID4中文声库宣布立项，准备制作；8月8日，立项成功。2017年2月14日，发行首支单曲《In your breath》；5月10日，发行第二支单曲《月狐物语》；同日，声库预售。2017年，参加Vsinger Live 洛天依2017全息演唱会；同年，登上湖南卫视中秋之夜晚会，同洛天依、乐正绫和狮子合唱团表演歌曲《彩云追月》。<li>2018年，乐正龙牙参加BML & Vsinger Live洛天依全息演唱会。2019年，与Vsinger全体成员主唱歌曲《地势坤》。该曲为中华人民共和国成立七十周年的献礼曲，播放量超过100万，为VOCALOID中文传说曲。2020年，与Vsinger全体成员一同举办“2020 VSINGER LIVE”线上演唱会；同年，发行官方首张迷你专辑《夜游会》。2022年，同Vsinger全体成员登上2022江苏卫视跨年演唱会，并与硬糖少女303一同表演了歌曲《普通DISCO》；9月，与Vsinger全体成员合作的专辑《喧闹世界》发行。',
 };
 export const SlayTheSpire = {
+    zshy_AAAEironclad: `<li>来自尖塔的披甲战士，以力量、护甲与自伤换取胜利。`,
     zshy_AAAEsilent: `<li>来自雾霾之地的致命女猎手，使用匕首和下毒来消灭敌人。`,
 };
+export const AI乱流 = {
+    zshy_AAAFdeepseek: ``,
+};
+
 
 const characterIntros = {
-    ...远古遗神, ...江山多殇, ...异界来客, ...Vsinger, ...SlayTheSpire,
+    ...远古遗神, ...江山多殇, ...异界来客, ...Vsinger, ...SlayTheSpire, ...AI乱流,
 };
 
 export default characterIntros;

@@ -1,11 +1,13 @@
 import { lib, game, ui, get, ai, _status } from '../../../../noname.js';
 export const 袖里乾坤 = {
     zshy_AAZZcaochunMB: ``,
+    zshy_AAZZlingcaoMB: `激流勇进`,
     zshy_AAZZsimashiMB: `摧坚荡异`,
     zshy_AAZZsunhanhuaMB: `挣绽青莲`,
-    zshy_AAZZlingcaoMB: `激流勇进`,
     zshy_AAZZsunruMB: `出水青莲`,
-    zshy_AAZZliuzanMB: `啸天亢声`,    zshy_AAZZpangdegongMB: `德懿举世`,
+
+    zshy_AAZZliuzanMB: `啸天亢声`,
+    zshy_AAZZpangdegongMB: `德懿举世`,
     zshy_AAZZmihengMB: `鸷鹗啄孤凤`,
     zshy_AAZZzhengxuanMB: `兼采定道`,
     zshy_AAZZmajunMB: `名巧天下`,
@@ -22,6 +24,12 @@ export const 袖里乾坤 = {
     zshy_AAZZliuhuiMB: `理推数算`,
     zshy_AAZZchelijiMB: `北境寒锋`,
 
+    zshy_AAZZsimazhaoLXXH: '昭威淮南',
+    zshy_AAZZsimazhaoLXXH_shadow: '昭威淮南',
+};
+
+const 龙血玄黄 = {
+    zshy_AAZZcaomaoLXXH: '向死存魏',
 };
 function setTitle(object) {
     if (object && typeof object === 'object') {
@@ -36,7 +44,7 @@ function setTitle(object) {
     return object;
 }
 const characterTitle = {
-    ...袖里乾坤,
+    ...袖里乾坤, ...龙血玄黄,
 };
 setTitle(characterTitle);
 export default characterTitle;

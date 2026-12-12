@@ -16,13 +16,6 @@ export const 天极·皇室宗亲 = {
         group: `wei`,
         skills: [`zshy_kangkai`],
     },
-    zshy_AAZZcaojinyuOL: {
-        names: `曹|金玉`,
-        hp: 3,
-        sex: `female`,
-        group: `wei`,
-        skills: [`zshy_chunhui`, `zshy_xiasheng`, `zshy_qiumu`],
-    },
     zshy_AAZZcaoxiancaohuaJMGX: {
         names: `曹|宪 曹|华`,
         hp: 3,
@@ -110,6 +103,18 @@ export const 天极·皇室宗亲 = {
 
     },
 
+    zshy_AAZZliubianJMGX: {
+        hp: 3,
+        maxHp: 3,
+        hujia: 0,
+        sex: `male`,
+        group: `qun`,
+        doubleGroup: [],
+        groupBorder: ``,
+        groupInGuozhan: `qun`,
+        skills: [`zshy_shiyuan`, `zshy_dushi`, `zshy_yuwei`],
+        isZhugong: true,
+    },
 };
 export const 四弼·辅国文曲 = {
     zshy_AAZZcaoxi: {
@@ -266,6 +271,17 @@ export const 女史·留史巾帼 = {
         skills: [`zshy_ZXfanghun`, `zshy_ZXfuhan`],
     },
 
+    zshy_AAZZhuamanJMGX: {
+        hp: 3,
+        maxHp: 3,
+        hujia: 0,
+        sex: `female`,
+        group: `shu`,
+        doubleGroup: [],
+        groupBorder: ``,
+        groupInGuozhan: `shu`,
+        skills: [`zshy_manyi`, `zshy_mansi`, `zshy_souying`, `zshy_zhanyuan`],
+    },
 };
 export const 少微·能人异士 = {
     //zshy_AAZZpengyangOL: {
@@ -356,6 +372,13 @@ export const 灯愿·祈福武将 = {
         group: `wei`,
         skills: [`zshy_shanjia`],
     },
+    zshy_AAZZcaojinyuCCXH: {
+        names: `曹|金玉`,
+        hp: 3,
+        sex: `female`,
+        group: `wei`,
+        skills: [`zshy_chunhui`, `zshy_xiasheng`, `zshy_qiumu`],
+    },
     zshy_AAZZcaoshuangJMGX: {
         names: `曹|爽`,
         hp: 4,
@@ -410,7 +433,26 @@ export const 灯愿·祈福武将 = {
         group: `jin`,
         skills: [`zshy_shanduan`, `zshy_yilie`],
     },
+    zshy_AAZZsunhanhuaCCXH: {
+        names: `孙|寒华`,
+        hp: 3,
+        maxHp: 3,
+        hujia: 0,
+        sex: `female`,
+        group: `wu`,
+        skills: [`zshy_huaguang`, `zshy_cailian`, `zshy_xuanbai`],
+    },
 
+    zshy_AAZZlvlingqiOL: {
+        names: `吕|玲绮`,
+        hp: 4,
+        maxHp: 4,
+        hujia: 0,
+        sex: `female`,
+        group: `qun`,
+        skills: [`zshy_olqiwu`, `zshy_olzhuangrong`],
+
+    },
 };
 
 export const characters = {
@@ -419,9 +461,8 @@ export const characters = {
     ...灯愿·祈福武将,
 };
 
-// 璀璨星河：JMGX 系列使用扩展素材；其余（CCXH/OL/JIN/默认）交由全局「本体素材引用」按名字与对应本体包解析。
+// 璀璨星河：优先使用扩展素材（zshy_CCXH 目录）；缺图/缺音频的由全局「本体素材引用」回退到本体。
 for (const name in characters) {
-    if (!name.includes('JMGX')) continue;
     characters[name].img = `extension/诸神寰宇/image/character/zshy_CCXH/${name}.jpg`;
     characters[name].dieAudios = [`ext:诸神寰宇/audio/character/${name}.mp3`];
 }
